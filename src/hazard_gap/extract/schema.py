@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Hazard = Literal[
     "hurricane",  # incl. tropical cyclone, storm surge
@@ -56,13 +56,30 @@ class GeoFocus(BaseModel):
     )
 
 
+    @model_validator(mode="after")
+    def fill_state_codes(self) -> GeoFocus:
+        """Small models often name a state but leave the codes empty; fill them deterministically."""
+        codes = {c.strip().upper() for c in self.us_state_codes if c.strip()}
+        key = self.name.strip().lower().removesuffix(", usa").removesuffix(", us")
+        if key.upper() in US_STATES.values():
+            codes.add(key.upper())
+        elif key in US_STATES:
+            codes.add(US_STATES[key])
+        self.us_state_codes = sorted(codes)
+        return self
+
+
+# Field order matters: Ollama generates JSON in schema order, so hazards and context come
+# before the is_hazard_research judgment (deciding it first made the model too strict in v1).
 class Extraction(BaseModel):
-    is_hazard_research: bool = Field(
-        description="True only if studying, predicting, mitigating, or responding to a natural hazard "
-        "is a central aim (not a passing mention)."
+    hazard_evidence: str = Field(
+        description="One sentence: which natural hazards (if any) the project studies and how, "
+        "quoting key words from the abstract. Write this before the other fields."
     )
-    primary_hazard: Hazard | None = Field(description="The main hazard, or null if not hazard research")
-    hazard_types: list[Hazard] = Field(default_factory=list)
+    hazard_types: list[Hazard] = Field(
+        default_factory=list, description="Natural hazards the project addresses; empty if none"
+    )
+    primary_hazard: Hazard | None = Field(description="The main hazard, or null if none")
     infrastructure_sectors: list[Sector] = Field(
         default_factory=list, description="Infrastructure the research targets; empty if none"
     )
@@ -72,3 +89,24 @@ class Extraction(BaseModel):
         description="Where the research is aimed (study sites/regions). NOT the institution's location. "
         "Empty if no specific place.",
     )
+    is_hazard_research: bool = Field(
+        description="True if a natural hazard (its causes, prediction, impacts, risk, mitigation, "
+        "response, or recovery) is a main topic of the project; false if only mentioned in passing."
+    )
+
+
+US_STATES: dict[str, str] = {
+    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
+    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "district of columbia": "DC",
+    "florida": "FL", "georgia": "GA", "hawaii": "HI", "idaho": "ID", "illinois": "IL",
+    "indiana": "IN", "iowa": "IA", "kansas": "KS", "kentucky": "KY", "louisiana": "LA",
+    "maine": "ME", "maryland": "MD", "massachusetts": "MA", "michigan": "MI", "minnesota": "MN",
+    "mississippi": "MS", "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV",
+    "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "new york": "NY",
+    "north carolina": "NC", "north dakota": "ND", "ohio": "OH", "oklahoma": "OK", "oregon": "OR",
+    "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
+    "tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA",
+    "washington": "WA", "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
+    "puerto rico": "PR", "guam": "GU", "u.s. virgin islands": "VI", "us virgin islands": "VI",
+    "american samoa": "AS", "northern mariana islands": "MP",
+}  # fmt: skip

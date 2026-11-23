@@ -1,14 +1,25 @@
 """Versioned extraction prompts. Bump PROMPT_VERSION whenever the text changes."""
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v3"
+# v1 -> v2: is_hazard_research moved last and loosened (v1 marked 38/50 dev-sample awards false,
+# including clear wildfire/flood projects); state codes now filled in schema post-processing.
+# v2 -> v3: v2 still left hazard_types empty for obvious wildfire/flood/heat projects (39/50
+# false). Added a hazard_evidence sentence as the first field so the model reasons first.
 
 SYSTEM_PROMPT = """\
 You classify U.S. research award abstracts about natural hazards. Return JSON matching the schema.
 
 Rules:
-- is_hazard_research: true only if studying, predicting, mitigating, or responding to a natural
-  hazard is a central aim. A project that only mentions a hazard in passing (e.g. "the site was
-  damaged by a hurricane" in a lab-equipment award) is false. If false, primary_hazard is null.
+- hazard_evidence: first, in one sentence, state which natural hazards the title and abstract
+  discuss (wildfire, flood, hurricane, earthquake, drought, extreme heat, etc.) and what the
+  project does about them. Then fill the other fields consistently with that sentence.
+- hazard_types / primary_hazard: the natural hazards the project addresses. Use [] and null if
+  the project is not about any natural hazard.
+- is_hazard_research: true if a natural hazard is a main topic: its causes, physics, prediction,
+  impacts, risk, mitigation, emergency response, recovery, or policy. Social-science, planning,
+  and engineering projects about hazards count. False only if the hazard is mentioned in passing
+  (e.g. "the field station was damaged by a hurricane" in an award to buy lab equipment) or the
+  project is about something else (e.g. general geology that only cites earthquakes as context).
 - hazard types: hurricane includes tropical cyclones and storm surge. flood includes riverine,
   coastal, and flash flooding. Earthquake includes seismic hazard and ground motion.
 - infrastructure_sectors: only infrastructure the research explicitly targets. Use [] if none.

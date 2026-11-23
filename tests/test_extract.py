@@ -5,6 +5,7 @@ from hazard_gap.extract.schema import Extraction
 
 GOOD = json.dumps(
     {
+        "hazard_evidence": "Studies wildfire risk to power lines.",
         "is_hazard_research": True,
         "primary_hazard": "wildfire",
         "hazard_types": ["wildfire"],
@@ -40,6 +41,18 @@ def test_schema_parses_and_rejects_bad_labels():
         raise AssertionError("expected validation error")
     except ValueError:
         pass
+
+
+def test_state_codes_filled_from_name():
+    from hazard_gap.extract.schema import GeoFocus
+
+    assert GeoFocus(name="AK", level="state").us_state_codes == ["AK"]
+    assert GeoFocus(name="Puerto Rico", level="state").us_state_codes == ["PR"]
+    assert GeoFocus(name="Gulf Coast", level="region", us_state_codes=["tx", "LA"]).us_state_codes == [
+        "LA",
+        "TX",
+    ]
+    assert GeoFocus(name="Chile", level="national").us_state_codes == []
 
 
 def test_start_year_filter(tmp_path):
