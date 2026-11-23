@@ -61,9 +61,14 @@ tests/
 - Windows 11, PowerShell/Git Bash. Use forward slashes in code paths; use `pathlib`.
 - Python 3.12 is installed (use `py`, not `python`, which hits the Store shortcut). Use `.venv/Scripts/python`.
 
+## Decisions made
+
+- **LLM backend: local Ollama only.** The user will not pay beyond their Claude Pro subscription (which does not cover API calls). Never run a paid API backend without asking.
+- **Scope: awards with start year 2015 or later** (6,375 of the 14,874 downloaded).
+- Hardware: GTX 1660 Super (6 GB VRAM), so 7–8B models at Q4 (default `qwen2.5:7b`).
+
 ## Open questions (ask the user, don't guess)
 
-- Which LLM backend to default to for the full run (Claude vs. local Ollama)?
 - Geographic unit for the final map: county vs. state vs. both?
 - Streamlit app vs. Nerd Map layer?
 
@@ -72,3 +77,4 @@ tests/
 - 2026-11-23: Repo initialized; scaffolding, CLAUDE.md, README, and plan created. No code written yet.
 - 2026-11-23: NSF downloader built (`hazard_gap.collect.nsf`, tests in `tests/test_nsf.py`). Venv at `.venv` (Python 3.12 via `py`; only requests/pytest/ruff installed so far). API caps `rpp` at 25; `printFields` is ignored so full records are returned and trimmed client-side. Keyword search is relevance-ranked and matches incidental mentions, so some awards are not hazard research (downstream extraction must handle "none"). 
 - 2026-11-23: Full NSF download run (16 keywords): 14,874 unique awards with abstracts (1,252 dropped for no abstract), award start years 1984 to 2027, 178 MB raw cache. Earthquake alone is about 7.4k hits, so the corpus skews seismic. API totalCount is consistently 1 higher than the records it actually returns (last page is short by one); this is not a pagination bug.
+- 2026-11-23: Extraction code built (`hazard_gap.extract`: schema, prompt v1, Ollama backend, cached runner; tests in `tests/test_extract.py`). Model sees title + abstract only (not the institution), so location reflects study focus. Ollama is NOT installed yet; nothing has been run against a real model.
