@@ -3,7 +3,7 @@
 ## Milestones
 
 - [ ] 0. Environment: Python 3.11+ installed, venv, dependencies install cleanly
-- [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download not yet run
+- [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download run: 14,874 unique awards
 - [ ] 1b. Check SBIR.gov API health; add if working
 - [ ] 2. Extract: Pydantic schema, prompt v1, swappable backend, cached runs on ~50-abstract sample
 - [ ] 3. Gold set: hand-label 100 abstracts (+ separate dev set for prompt tuning)
