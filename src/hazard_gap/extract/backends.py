@@ -27,7 +27,10 @@ class OllamaBackend:
     model: str = "qwen2.5:7b"
     host: str = field(default_factory=lambda: os.environ.get("OLLAMA_HOST", "http://localhost:11434"))
     num_ctx: int = 4096
-    timeout: float = 300.0
+    # Normal outputs are ~150-300 tokens. The cap stops runaway generation (one abstract hung the
+    # first full run until the read timeout); a truncated reply fails validation and is retried.
+    num_predict: int = 768
+    timeout: float = 180.0
     session: requests.Session = field(default_factory=requests.Session)
 
     def complete(self, title: str, abstract: str) -> str:
@@ -41,7 +44,11 @@ class OllamaBackend:
                 ],
                 "format": Extraction.model_json_schema(),  # Ollama structured output
                 "stream": False,
-                "options": {"temperature": 0, "num_ctx": self.num_ctx},
+                "options": {
+                    "temperature": 0,
+                    "num_ctx": self.num_ctx,
+                    "num_predict": self.num_predict,
+                },
             },
             timeout=self.timeout,
         )

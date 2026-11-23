@@ -24,6 +24,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
+import requests
 from pydantic import ValidationError
 
 from ..collect.nsf import PROCESSED_PATH as AWARDS_PATH
@@ -104,6 +105,8 @@ def extract_one(backend: Backend, award: dict, cache_dir: Path, retries: int = 1
             rec["error"] = None
         except (ValidationError, ValueError) as exc:
             rec["error"] = f"invalid output: {exc}"[:2000]
+        except requests.RequestException as exc:
+            rec["error"] = f"request failed: {exc}"[:2000]
         rec["seconds"] = round(time.perf_counter() - t0, 2)
         if rec["extraction"] is not None:
             break
@@ -130,11 +133,13 @@ def run(
     out_dir: Path = OUT_DIR,
     max_new: int | None = None,
     max_minutes: float | None = None,
+    max_consecutive_failures: int = 10,
 ) -> dict[str, int | str]:
     """Extract all awards, or stop early after ``max_new`` model calls / ``max_minutes``.
 
-    Re-running resumes: cached awards are skipped. The output JSONL holds every award that has a
-    cached result so far, so it is usable after each increment.
+    Re-running resumes: cached awards are skipped and failed awards are retried. The output JSONL
+    holds every award that has a cached result so far, so it is usable after each increment.
+    Stops early if ``max_consecutive_failures`` awards fail in a row (e.g. Ollama is down).
     """
     awards = list(awards)
     cache_dir = cache_dir_for(backend.model, cache_root)
@@ -143,7 +148,8 @@ def run(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     deadline = time.perf_counter() + max_minutes * 60 if max_minutes else None
-    ok = failed = new = pending = 0
+    ok = failed = new = pending = streak = 0
+    aborted = False
     t0 = time.perf_counter()
     with out_path.open("w", encoding="utf-8") as out:
         for award in awards:
@@ -152,11 +158,15 @@ def run(
                 budget_left = (max_new is None or new < max_new) and (
                     deadline is None or time.perf_counter() < deadline
                 )
-                if not budget_left:
+                if aborted or not budget_left:
                     pending += 1
                     continue
                 rec = extract_one(backend, award, cache_dir)
                 new += 1
+                streak = 0 if rec["extraction"] is not None else streak + 1
+                if streak >= max_consecutive_failures:
+                    log.error("%d awards failed in a row; stopping. Last error: %s", streak, rec["error"])
+                    aborted = True
                 if new % 25 == 0:
                     rate = (time.perf_counter() - t0) / new
                     log.info("new=%d  ok=%d failed=%d  %.1fs/award avg", new, ok, failed, rate)
@@ -169,6 +179,7 @@ def run(
         "failed": failed,
         "new_this_run": new,
         "remaining": pending + failed,
+        "aborted": aborted,
         "output": str(out_path),
     }
 

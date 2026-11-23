@@ -97,6 +97,27 @@ def test_increments_resume(tmp_path):
     assert runmod.status(backend.model, awards, tmp_path / "c")["remaining"] == 0
 
 
+def test_request_errors_do_not_crash_and_abort_after_streak(tmp_path):
+    import requests
+
+    class Down:
+        model = "fake:1b"
+        calls = 0
+
+        def complete(self, title, abstract):
+            self.calls += 1
+            raise requests.ReadTimeout("timed out")
+
+    backend = Down()
+    awards = [award(str(i)) for i in range(10)]
+    s = runmod.run(
+        backend, awards, cache_root=tmp_path / "c", out_dir=tmp_path / "o", max_consecutive_failures=3
+    )
+    assert s["aborted"] is True
+    assert s["new_this_run"] == 3 and s["failed"] == 3 and s["remaining"] == 10
+    assert backend.calls == 6  # 3 awards x (1 try + 1 retry)
+
+
 def test_failure_recorded(tmp_path):
     backend = FakeBackend(["x", "y"])
     summary = runmod.run(backend, [award()], cache_root=tmp_path / "c", out_dir=tmp_path / "o")
