@@ -1,0 +1,72 @@
+# CLAUDE.md — Hazard Research Gap Mapper
+
+Guidance for Claude sessions working in this repo. Read this first, then `README.md` and `docs/PLAN.md`.
+
+## What this project is
+
+An AI tool that reads research award abstracts about natural hazards, maps where the research is aimed, and compares that against where hazard risk is highest. Output: a map and analysis of **research gaps** (high risk, little research).
+
+Portfolio project aimed at a Lincoln Lab–style audience (hazards, critical infrastructure, defense). Rigor and honest validation matter more than flashy features.
+
+## Pipeline (build in this order)
+
+1. **Collect** — Download ~hundreds to a few thousand award abstracts mentioning hurricanes, wildfire, flooding, earthquakes, extreme heat, etc.
+   - Primary: NSF Award Search API (free, reliable).
+   - Secondary: SBIR.gov awards (adds DoD-funded work). **Verify the API is actually working before building on it**; fall back to NSF-only if not.
+2. **Extract** — An LLM returns structured fields per abstract: `hazard_type`, `infrastructure_sector` (power grid, water, transportation, military bases, …), `research_type` (sensing, modeling, hardening, recovery), `geographic_focus` (state, region, specific place, or none). Use structured output / a strict schema (Pydantic). Backends: Claude (default), OpenAI, or local Ollama — keep the backend swappable behind one interface.
+3. **Agentic layer** — When an abstract names a place, the agent calls a geocoding tool for coordinates. When hazard or place is ambiguous, it searches related abstracts before deciding. Log every tool call so decisions are auditable.
+4. **RAG search** — Store abstracts in a vector DB (Chroma or FAISS). Questions like "What research covers wildfire threats to the power grid in the Southwest?" must return answers that **cite specific award IDs**.
+5. **Gap analysis** — Aggregate research coverage by county/state; join with FEMA's National Risk Index (county and tract level). Map high-risk / low-research places. Test whether gaps cluster spatially (Moran's I, cluster analysis, e.g. LISA).
+6. **Validation** — Hand-label 100 abstracts; report accuracy for hazard type, sector, and location. This is the most important differentiator — do not skip or shortcut it.
+7. **Display** — Streamlit app, or a new layer in "The Nerd Map" (the user's other project).
+
+## Ground rules
+
+- **Never fabricate data, awards, citations, or accuracy numbers.** Every number in docs/results must come from code that was actually run. If something wasn't run, say so.
+- **Cite sources.** RAG answers and map popups reference award IDs. Document data sources and access dates in `docs/DATA_SOURCES.md`.
+- **Validation is first-class.** The 100-abstract gold set lives in `data/gold/`. Never tune prompts on gold-set items without noting it (keep a separate dev set for prompt iteration; report accuracy only on held-out items).
+- **Reproducibility.** Raw downloads are cached and never mutated; derived data is regenerable from scripts. Pin dependencies. Record model name/version and prompt version with every extraction run.
+- **Be honest about limits.** Research coverage by award count ≠ funding or effort; NSF/SBIR ≠ all research; geocoding a PI's institution ≠ where research is aimed. Document these caveats in results.
+- **Cost awareness.** Cache LLM outputs (keyed by abstract ID + model + prompt version). Prototype on a small sample (~50) before running on thousands. Ask before any large paid-API run.
+- **Secrets.** API keys go in `.env` (gitignored). Never commit keys or print them. Maintain `.env.example`.
+- **Don't commit large data.** `data/raw/`, `data/processed/`, and vector stores are gitignored; commit only small samples and the gold set.
+
+## Layout
+
+```
+src/hazard_gap/
+  collect/      NSF + SBIR downloaders
+  extract/      LLM schema, prompts, backends
+  agent/        geocoding + related-abstract-search tools, agent loop
+  rag/          embedding, vector store, query + citation
+  analysis/     NRI join, coverage aggregation, Moran's I / clusters
+  app/          Streamlit display
+data/
+  raw/ processed/ gold/        (raw/processed gitignored)
+docs/           PLAN.md, DATA_SOURCES.md, METHODS.md
+notebooks/      exploration only; logic belongs in src/
+tests/
+```
+
+## Conventions
+
+- Python 3.11+, type hints, Pydantic for schemas, `pytest` for tests, `ruff` for lint/format.
+- Logic in `src/`, not notebooks. Scripts/CLI entry points call into `src/`.
+- Small, focused commits. Don't commit unless the user asks.
+- Tests for parsing, schema validation, and the NRI/coverage join; mock LLM and network calls.
+- Update `docs/PLAN.md` checkboxes as milestones complete, and add a short note to the "Session log" below when you finish meaningful work.
+
+## Environment notes
+
+- Windows 11, PowerShell/Git Bash. Use forward slashes in code paths; use `pathlib`.
+- As of project setup, **Python was not found on PATH** — check `py --version` / install Python 3.11+ before running anything.
+
+## Open questions (ask the user, don't guess)
+
+- Which LLM backend to default to for the full run (Claude vs. local Ollama)?
+- Geographic unit for the final map: county vs. state vs. both?
+- Streamlit app vs. Nerd Map layer?
+
+## Session log
+
+- 2026-11-23: Repo initialized; scaffolding, CLAUDE.md, README, and plan created. No code written yet.
