@@ -59,7 +59,7 @@ tests/
 ## Environment notes
 
 - Windows 11, PowerShell/Git Bash. Use forward slashes in code paths; use `pathlib`.
-- As of project setup, **Python was not found on PATH** — check `py --version` / install Python 3.11+ before running anything.
+- Python 3.12 is installed (use `py`, not `python`, which hits the Store shortcut). Use `.venv/Scripts/python`.
 
 ## Open questions (ask the user, don't guess)
 
@@ -70,3 +70,4 @@ tests/
 ## Session log
 
 - 2026-11-23: Repo initialized; scaffolding, CLAUDE.md, README, and plan created. No code written yet.
+- 2026-11-23: NSF downloader built (`hazard_gap.collect.nsf`, tests in `tests/test_nsf.py`). Venv at `.venv` (Python 3.12 via `py`; only requests/pytest/ruff installed so far). API caps `rpp` at 25; `printFields` is ignored so full records are returned and trimmed client-side. Keyword search is relevance-ranked and matches incidental mentions, so some awards are not hazard research (downstream extraction must handle "none"). Full download not yet run.
