@@ -82,6 +82,21 @@ def test_cache_and_retry(tmp_path):
     assert backend.calls == 3
 
 
+def test_increments_resume(tmp_path):
+    awards = [award(str(i)) for i in range(5)]
+    backend = FakeBackend([GOOD] * 5)
+    kw = {"cache_root": tmp_path / "c", "out_dir": tmp_path / "o"}
+
+    s1 = runmod.run(backend, awards, max_new=2, **kw)
+    assert (s1["new_this_run"], s1["ok"], s1["remaining"]) == (2, 2, 3)
+    assert len((tmp_path / "o").glob("*.jsonl").__next__().read_text().splitlines()) == 2
+
+    s2 = runmod.run(backend, awards, **kw)
+    assert (s2["new_this_run"], s2["ok"], s2["remaining"]) == (3, 5, 0)
+    assert backend.calls == 5
+    assert runmod.status(backend.model, awards, tmp_path / "c")["remaining"] == 0
+
+
 def test_failure_recorded(tmp_path):
     backend = FakeBackend(["x", "y"])
     summary = runmod.run(backend, [award()], cache_root=tmp_path / "c", out_dir=tmp_path / "o")

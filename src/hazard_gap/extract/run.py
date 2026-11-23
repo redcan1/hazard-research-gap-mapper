@@ -6,6 +6,9 @@ Output: data/processed/extractions_<model>_<prompt_version>.jsonl
 CLI:
   python -m hazard_gap.extract.run --sample 50          # quick prompt check
   python -m hazard_gap.extract.run                      # all awards starting 2015+
+  python -m hazard_gap.extract.run --max-minutes 120    # one increment; re-run to resume
+  python -m hazard_gap.extract.run --limit 500          # next 500 unfinished awards
+  python -m hazard_gap.extract.run --status             # progress only
 """
 
 from __future__ import annotations
@@ -64,14 +67,24 @@ def parse(raw: str) -> Extraction:
     return Extraction.model_validate_json(raw)
 
 
+def load_cached(award: dict, cache_dir: Path) -> dict | None:
+    """Return the cached record if it exists, matches the current input, and succeeded."""
+    path = cache_dir / f"{award['id']}.json"
+    if not path.exists():
+        return None
+    cached = json.loads(path.read_text(encoding="utf-8"))
+    if cached.get("input_hash") == input_hash(award) and cached.get("extraction") is not None:
+        return cached
+    return None
+
+
 def extract_one(backend: Backend, award: dict, cache_dir: Path, retries: int = 1) -> dict:
     """Return a cache record for one award, calling the backend only if not cached."""
+    cached = load_cached(award, cache_dir)
+    if cached is not None:
+        return cached
     path = cache_dir / f"{award['id']}.json"
     h = input_hash(award)
-    if path.exists():
-        cached = json.loads(path.read_text(encoding="utf-8"))
-        if cached.get("input_hash") == h and cached.get("extraction") is not None:
-            return cached
 
     rec: dict = {
         "id": award["id"],
@@ -100,30 +113,64 @@ def extract_one(backend: Backend, award: dict, cache_dir: Path, retries: int = 1
     return rec
 
 
+def cache_dir_for(model: str, cache_root: Path = CACHE_ROOT) -> Path:
+    return cache_root / slug(model) / PROMPT_VERSION
+
+
+def status(model: str, awards: list[dict], cache_root: Path = CACHE_ROOT) -> dict[str, int]:
+    cache_dir = cache_dir_for(model, cache_root)
+    done = sum(load_cached(a, cache_dir) is not None for a in awards)
+    return {"total": len(awards), "done": done, "remaining": len(awards) - done}
+
+
 def run(
     backend: Backend,
     awards: Iterable[dict],
     cache_root: Path = CACHE_ROOT,
     out_dir: Path = OUT_DIR,
+    max_new: int | None = None,
+    max_minutes: float | None = None,
 ) -> dict[str, int | str]:
+    """Extract all awards, or stop early after ``max_new`` model calls / ``max_minutes``.
+
+    Re-running resumes: cached awards are skipped. The output JSONL holds every award that has a
+    cached result so far, so it is usable after each increment.
+    """
     awards = list(awards)
-    cache_dir = cache_root / slug(backend.model) / PROMPT_VERSION
+    cache_dir = cache_dir_for(backend.model, cache_root)
     cache_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"extractions_{slug(backend.model)}_{PROMPT_VERSION}.jsonl"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ok = failed = 0
+    deadline = time.perf_counter() + max_minutes * 60 if max_minutes else None
+    ok = failed = new = pending = 0
     t0 = time.perf_counter()
     with out_path.open("w", encoding="utf-8") as out:
-        for i, award in enumerate(awards, 1):
-            rec = extract_one(backend, award, cache_dir)
+        for award in awards:
+            rec = load_cached(award, cache_dir)
+            if rec is None:
+                budget_left = (max_new is None or new < max_new) and (
+                    deadline is None or time.perf_counter() < deadline
+                )
+                if not budget_left:
+                    pending += 1
+                    continue
+                rec = extract_one(backend, award, cache_dir)
+                new += 1
+                if new % 25 == 0:
+                    rate = (time.perf_counter() - t0) / new
+                    log.info("new=%d  ok=%d failed=%d  %.1fs/award avg", new, ok, failed, rate)
             out.write(json.dumps(rec, ensure_ascii=False) + "\n")
             ok += rec["extraction"] is not None
             failed += rec["extraction"] is None
-            if i % 25 == 0 or i == len(awards):
-                rate = (time.perf_counter() - t0) / i
-                log.info("%d/%d  ok=%d failed=%d  %.1fs/award avg", i, len(awards), ok, failed, rate)
-    return {"total": len(awards), "ok": ok, "failed": failed, "output": str(out_path)}
+    return {
+        "total": len(awards),
+        "ok": ok,
+        "failed": failed,
+        "new_this_run": new,
+        "remaining": pending + failed,
+        "output": str(out_path),
+    }
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -132,14 +179,30 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--min-year", type=int, default=2015)
     ap.add_argument("--sample", type=int, help="random sample size (seeded)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--limit", type=int, help="stop after this many new (uncached) awards")
+    ap.add_argument("--max-minutes", type=float, help="stop after this many minutes")
+    ap.add_argument("--status", action="store_true", help="report progress and exit")
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
+    )
 
     awards = load_awards(min_year=args.min_year)
     if args.sample:
         awards = random.Random(args.seed).sample(awards, min(args.sample, len(awards)))
-    log.info("Extracting %d awards with %s (prompt %s)", len(awards), args.model, PROMPT_VERSION)
-    summary = run(OllamaBackend(model=args.model), awards)
+    else:
+        # Fixed shuffled order, so any partial run is a random cross-section of the corpus.
+        awards.sort(key=lambda a: a["id"])
+        random.Random(args.seed).shuffle(awards)
+
+    if args.status:
+        log.info("%s prompt %s: %s", args.model, PROMPT_VERSION, status(args.model, awards))
+        return
+
+    log.info("Extracting up to %d awards with %s (prompt %s)", len(awards), args.model, PROMPT_VERSION)
+    summary = run(
+        OllamaBackend(model=args.model), awards, max_new=args.limit, max_minutes=args.max_minutes
+    )
     log.info("Done: %s", summary)
 
 
