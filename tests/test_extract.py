@@ -118,6 +118,37 @@ def test_request_errors_do_not_crash_and_abort_after_streak(tmp_path):
     assert backend.calls == 6  # 3 awards x (1 try + 1 retry)
 
 
+def test_known_failures_skipped_unless_requested(tmp_path):
+    import requests
+
+    kw = {"cache_root": tmp_path / "c", "out_dir": tmp_path / "o"}
+    bad = FakeBackend(["x", "y"])  # unparseable twice -> known failure
+    runmod.run(bad, [award("1")], **kw)
+
+    # Second run: not retried, no model call.
+    good = FakeBackend([GOOD])
+    s = runmod.run(good, [award("1")], **kw)
+    assert good.calls == 0 and s["known_failures"] == 1
+    assert runmod.status(good.model, [award("1")], tmp_path / "c")["remaining"] == 0
+
+    # Explicit retry calls the model again.
+    s = runmod.run(good, [award("1")], retry_failed=True, **kw)
+    assert good.calls == 1 and s["ok"] == 1
+
+    # Request errors are transient: retried on the next run.
+    class Down:
+        model = "fake:1b"
+
+        def complete(self, title, abstract):
+            raise requests.ReadTimeout("t")
+
+    kw2 = {"cache_root": tmp_path / "c2", "out_dir": tmp_path / "o2"}
+    runmod.run(Down(), [award("2")], **kw2)
+    again = FakeBackend([GOOD])
+    runmod.run(again, [award("2")], **kw2)
+    assert again.calls == 1
+
+
 def test_failure_recorded(tmp_path):
     backend = FakeBackend(["x", "y"])
     summary = runmod.run(backend, [award()], cache_root=tmp_path / "c", out_dir=tmp_path / "o")

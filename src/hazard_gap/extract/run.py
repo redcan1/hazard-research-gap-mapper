@@ -79,6 +79,23 @@ def load_cached(award: dict, cache_dir: Path) -> dict | None:
     return None
 
 
+def is_known_failure(award: dict, cache_dir: Path) -> bool:
+    """True if this exact input already produced unparseable output.
+
+    Temperature is 0, so retrying such an award gives the same result (e.g. the model loops on a
+    list). Request errors (timeouts, Ollama down) are transient and are NOT treated as known.
+    """
+    path = cache_dir / f"{award['id']}.json"
+    if not path.exists():
+        return False
+    cached = json.loads(path.read_text(encoding="utf-8"))
+    return (
+        cached.get("input_hash") == input_hash(award)
+        and cached.get("extraction") is None
+        and str(cached.get("error") or "").startswith("invalid output")
+    )
+
+
 def extract_one(backend: Backend, award: dict, cache_dir: Path, retries: int = 1) -> dict:
     """Return a cache record for one award, calling the backend only if not cached."""
     cached = load_cached(award, cache_dir)
@@ -123,7 +140,13 @@ def cache_dir_for(model: str, cache_root: Path = CACHE_ROOT) -> Path:
 def status(model: str, awards: list[dict], cache_root: Path = CACHE_ROOT) -> dict[str, int]:
     cache_dir = cache_dir_for(model, cache_root)
     done = sum(load_cached(a, cache_dir) is not None for a in awards)
-    return {"total": len(awards), "done": done, "remaining": len(awards) - done}
+    known = sum(is_known_failure(a, cache_dir) for a in awards)
+    return {
+        "total": len(awards),
+        "done": done,
+        "known_failures": known,
+        "remaining": len(awards) - done - known,
+    }
 
 
 def run(
@@ -134,11 +157,13 @@ def run(
     max_new: int | None = None,
     max_minutes: float | None = None,
     max_consecutive_failures: int = 10,
+    retry_failed: bool = False,
 ) -> dict[str, int | str]:
     """Extract all awards, or stop early after ``max_new`` model calls / ``max_minutes``.
 
-    Re-running resumes: cached awards are skipped and failed awards are retried. The output JSONL
-    holds every award that has a cached result so far, so it is usable after each increment.
+    Re-running resumes: cached awards are skipped. Awards whose output was unparseable are also
+    skipped (they would fail identically) unless ``retry_failed``; request errors are always
+    retried. The output JSONL holds every successful award so far, usable after each increment.
     Stops early if ``max_consecutive_failures`` awards fail in a row (e.g. Ollama is down).
     """
     awards = list(awards)
@@ -148,12 +173,15 @@ def run(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     deadline = time.perf_counter() + max_minutes * 60 if max_minutes else None
-    ok = failed = new = pending = streak = 0
+    ok = failed = new = pending = streak = known = 0
     aborted = False
     t0 = time.perf_counter()
     with out_path.open("w", encoding="utf-8") as out:
         for award in awards:
             rec = load_cached(award, cache_dir)
+            if rec is None and not retry_failed and is_known_failure(award, cache_dir):
+                known += 1
+                continue
             if rec is None:
                 budget_left = (max_new is None or new < max_new) and (
                     deadline is None or time.perf_counter() < deadline
@@ -178,6 +206,7 @@ def run(
         "ok": ok,
         "failed": failed,
         "new_this_run": new,
+        "known_failures": known,
         "remaining": pending + failed,
         "aborted": aborted,
         "output": str(out_path),
@@ -193,6 +222,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--limit", type=int, help="stop after this many new (uncached) awards")
     ap.add_argument("--max-minutes", type=float, help="stop after this many minutes")
     ap.add_argument("--status", action="store_true", help="report progress and exit")
+    ap.add_argument(
+        "--retry-failed", action="store_true", help="retry awards whose output was unparseable"
+    )
     args = ap.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
@@ -212,7 +244,9 @@ def main(argv: list[str] | None = None) -> None:
 
     log.info("Extracting up to %d awards with %s (prompt %s)", len(awards), args.model, PROMPT_VERSION)
     summary = run(
-        OllamaBackend(model=args.model), awards, max_new=args.limit, max_minutes=args.max_minutes
+        OllamaBackend(model=args.model), awards, max_new=args.limit,
+        max_minutes=args.max_minutes,
+        retry_failed=args.retry_failed,
     )
     log.info("Done: %s", summary)
 
