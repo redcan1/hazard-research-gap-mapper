@@ -1,0 +1,127 @@
+"""Build the labeling sets and read/write human labels.
+
+Sets (stored in data/gold/, committed to git):
+  dev   - the 50 awards used for prompt iteration (same draw as `extract.run --sample 50 --seed 42`)
+  gold  - 100 held-out awards, never used for prompt tuning; accuracy is reported only on these
+
+Each item snapshots the title and abstract, so the sets stay reproducible even if NSF edits text.
+
+CLI:  python -m hazard_gap.validation.sets            # create both sets (refuses to overwrite)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import get_args
+
+from pydantic import BaseModel, Field
+
+from ..extract.run import input_hash, load_awards
+from ..extract.schema import US_STATES, Hazard, ResearchType, Sector
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+GOLD_DIR = PROJECT_ROOT / "data" / "gold"
+GUIDE_VERSION = "g1"  # bump with docs/LABELING_GUIDE.md
+
+DEV_SEED, DEV_SIZE = 42, 50
+GOLD_SEED, GOLD_SIZE = 2026, 100
+
+HAZARDS: list[str] = list(get_args(Hazard))
+SECTORS: list[str] = list(get_args(Sector))
+RESEARCH_TYPES: list[str] = list(get_args(ResearchType))
+STATE_CODES: list[str] = sorted(set(US_STATES.values()))
+
+
+class HumanLabel(BaseModel):
+    id: str
+    is_hazard_research: bool
+    primary_hazard: Hazard | None = None
+    hazard_types: list[Hazard] = Field(default_factory=list)
+    infrastructure_sectors: list[Sector] = Field(default_factory=list)
+    research_types: list[ResearchType] = Field(default_factory=list)
+    us_state_codes: list[str] = Field(default_factory=list)
+    place_names: list[str] = Field(default_factory=list)
+    unsure: bool = False
+    notes: str = ""
+    guide_version: str = GUIDE_VERSION
+    labeled_at: str = ""
+
+
+def items_path(name: str, gold_dir: Path = GOLD_DIR) -> Path:
+    return gold_dir / f"{name}_items.jsonl"
+
+
+def labels_path(name: str, gold_dir: Path = GOLD_DIR) -> Path:
+    return gold_dir / f"{name}_labels.jsonl"
+
+
+def draw_sets(awards: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Return (dev, gold). Dev matches the extraction runner's --sample 50 --seed 42 draw."""
+    dev = random.Random(DEV_SEED).sample(awards, DEV_SIZE)
+    dev_ids = {a["id"] for a in dev}
+    rest = [a for a in awards if a["id"] not in dev_ids]
+    gold = random.Random(GOLD_SEED).sample(rest, GOLD_SIZE)
+    return dev, gold
+
+
+def snapshot(award: dict) -> dict:
+    return {
+        "id": award["id"],
+        "title": award.get("title", ""),
+        "abstractText": award["abstractText"],
+        "startDate": award.get("startDate"),
+        "input_hash": input_hash(award),
+    }
+
+
+def write_items(path: Path, awards: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        for a in awards:
+            f.write(json.dumps(snapshot(a), ensure_ascii=False) + "\n")
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def load_labels(path: Path) -> dict[str, HumanLabel]:
+    return {r["id"]: HumanLabel.model_validate(r) for r in read_jsonl(path)}
+
+
+def save_label(path: Path, label: HumanLabel) -> None:
+    """Insert or replace one label; rewrites the file sorted by id."""
+    labels = load_labels(path)
+    label.labeled_at = datetime.now(UTC).isoformat()
+    label.us_state_codes = sorted({c.upper() for c in label.us_state_codes})
+    labels[label.id] = label
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        for lid in sorted(labels):
+            f.write(labels[lid].model_dump_json() + "\n")
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--force", action="store_true", help="overwrite existing item files")
+    args = ap.parse_args(argv)
+
+    dev, gold = draw_sets(load_awards())
+    for name, items in (("dev", dev), ("gold", gold)):
+        path = items_path(name)
+        if path.exists() and not args.force:
+            print(f"{path} exists; not overwriting (use --force, which invalidates its labels)")
+            continue
+        write_items(path, items)
+        print(f"Wrote {len(items)} items to {path}")
+
+
+if __name__ == "__main__":
+    main()
