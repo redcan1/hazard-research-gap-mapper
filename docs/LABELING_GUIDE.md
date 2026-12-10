@@ -4,9 +4,9 @@ Guide version: **g1**. Every saved label records this version. If a rule changes
 
 Label from the **title and abstract only**, the same information the model sees. Don't look up the award, the institution, or the model's answer.
 
-## Decisions to confirm before labeling
+## Borderline-case rules
 
-These are proposed defaults for the borderline cases. Change them here before you start; they decide what "correct" means.
+Confirmed by the project owner on 2026-12-09, before any labeling, for guide version g1. They decide what "correct" means; changing one requires bumping the guide version.
 
 1. **Basic geoscience.** Counts as hazard research only if the abstract frames the work around a hazard (fault slip and earthquake rupture, ground motion, eruption forecasting, landslide triggering). Pure Earth structure or rock physics that only cites earthquakes as context is **No**.
 2. **Hazard as background.** **No** if the hazard is only motivation or context (e.g. an ecology project that mentions drought once). **Yes** if the hazard event or its impacts is a main research question.
