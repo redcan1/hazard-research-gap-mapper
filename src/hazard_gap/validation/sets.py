@@ -49,14 +49,18 @@ class HumanLabel(BaseModel):
     notes: str = ""
     guide_version: str = GUIDE_VERSION
     labeled_at: str = ""
+    # "human" for labels from the app; otherwise the model that labeled (e.g. "claude-opus-5-5").
+    # Non-human labels live in their own file and their reports say so.
+    annotator: str = "human"
 
 
 def items_path(name: str, gold_dir: Path = GOLD_DIR) -> Path:
     return gold_dir / f"{name}_items.jsonl"
 
 
-def labels_path(name: str, gold_dir: Path = GOLD_DIR) -> Path:
-    return gold_dir / f"{name}_labels.jsonl"
+def labels_path(name: str, gold_dir: Path = GOLD_DIR, annotator: str = "human") -> Path:
+    suffix = "" if annotator == "human" else f"_{annotator}"
+    return gold_dir / f"{name}_labels{suffix}.jsonl"
 
 
 def draw_sets(awards: list[dict]) -> tuple[list[dict], list[dict]]:

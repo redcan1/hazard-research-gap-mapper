@@ -7,7 +7,12 @@ from hazard_gap.validation import sets
 
 
 def award(i):
-    return {"id": str(i), "title": f"T{i}", "abstractText": f"abstract {i}", "startDate": "01/01/2020"}
+    return {
+        "id": str(i),
+        "title": f"T{i}",
+        "abstractText": f"abstract {i}",
+        "startDate": "01/01/2020",
+    }
 
 
 def test_sets_are_disjoint_and_dev_matches_runner_draw():
@@ -67,3 +72,32 @@ def test_score_counts_failures_against_model():
     assert s["us_state_codes"]["micro"]["f1"] == pytest.approx(1.0)
     report = sc.format_report(s, "t")
     assert "Is hazard research" in report and "military" in report
+
+
+def test_labels_path_separates_annotators(tmp_path):
+    assert sets.labels_path("gold", tmp_path).name == "gold_labels.jsonl"
+    p = sets.labels_path("gold", tmp_path, annotator="claude-opus-5-5")
+    assert p.name == "gold_labels_claude-opus-5-5.jsonl"
+    sets.save_label(
+        p, sets.HumanLabel(id="1", is_hazard_research=False, annotator="claude-opus-5-5")
+    )
+    assert sets.load_labels(p)["1"].annotator == "claude-opus-5-5"
+    assert sets.HumanLabel(id="2", is_hazard_research=False).annotator == "human"
+
+
+def test_location_scored_on_reference_positive_items():
+    L = {
+        "1": sets.HumanLabel(id="1", is_hazard_research=True, primary_hazard="flood",
+                             hazard_types=["flood"], us_state_codes=["TX"]),
+        "2": sets.HumanLabel(id="2", is_hazard_research=False),  # location left empty
+    }  # fmt: skip
+    geo = lambda c: [{"name": c, "level": "state", "us_state_codes": [c]}]
+    P = {
+        "1": {**sc.EMPTY_PRED, "is_hazard_research": True, "primary_hazard": "flood",
+              "hazard_types": ["flood"], "geographic_focus": geo("TX")},
+        "2": {**sc.EMPTY_PRED, "geographic_focus": geo("CO")},
+    }  # fmt: skip
+    s = sc.score(L, P)
+    assert s["us_state_codes"]["micro"]["precision"] == pytest.approx(0.5)
+    assert s["us_state_codes_hazard"]["micro"]["f1"] == pytest.approx(1.0)
+    assert s["has_us_location_hazard"]["n"] == 1

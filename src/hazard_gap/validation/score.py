@@ -80,7 +80,9 @@ def multilabel(pairs: list[tuple[set, set]], classes: Iterable[str] | None = Non
 
 
 def pred_states(pred: dict) -> set[str]:
-    return {c.upper() for g in pred.get("geographic_focus", []) for c in g.get("us_state_codes", [])}
+    return {
+        c.upper() for g in pred.get("geographic_focus", []) for c in g.get("us_state_codes", [])
+    }
 
 
 def score(labels: dict[str, HumanLabel], preds: dict[str, dict | None]) -> dict:
@@ -97,20 +99,36 @@ def score(labels: dict[str, HumanLabel], preds: dict[str, dict | None]) -> dict:
         "failed_ids": missing,
         "n_unsure": sum(L[i].unsure for i in ids),
         "n_human_hazard": len(hz),
-        "is_hazard_research": binary([(L[i].is_hazard_research, P[i]["is_hazard_research"]) for i in ids]),
+        "is_hazard_research": binary(
+            [(L[i].is_hazard_research, P[i]["is_hazard_research"]) for i in ids]
+        ),
         "primary_hazard": {
             "n": len(hz),
             "accuracy": primary_correct / len(hz) if hz else math.nan,
             "accuracy_ci": wilson(primary_correct, len(hz)),
             "note": "on items the human labeled as hazard research",
         },
-        "hazard_types": multilabel([(set(L[i].hazard_types), set(P[i]["hazard_types"])) for i in ids]),
+        "hazard_types": multilabel(
+            [(set(L[i].hazard_types), set(P[i]["hazard_types"])) for i in ids]
+        ),
         "infrastructure_sectors": multilabel(
             [(set(L[i].infrastructure_sectors), set(P[i]["infrastructure_sectors"])) for i in ids]
         ),
-        "research_types": multilabel([(set(L[i].research_types), set(P[i]["research_types"])) for i in ids]),
+        "research_types": multilabel(
+            [(set(L[i].research_types), set(P[i]["research_types"])) for i in ids]
+        ),
         "us_state_codes": multilabel([(set(L[i].us_state_codes), pred_states(P[i])) for i in ids]),
-        "has_us_location": binary([(bool(L[i].us_state_codes), bool(pred_states(P[i]))) for i in ids]),
+        # Location on reference-positive items only: the population the gap map uses, and
+        # robust to a labeler who skipped location on non-hazard items.
+        "us_state_codes_hazard": multilabel(
+            [(set(L[i].us_state_codes), pred_states(P[i])) for i in hz]
+        ),
+        "has_us_location_hazard": binary(
+            [(bool(L[i].us_state_codes), bool(pred_states(P[i]))) for i in hz]
+        ),
+        "has_us_location": binary(
+            [(bool(L[i].us_state_codes), bool(pred_states(P[i]))) for i in ids]
+        ),
     }
 
 
@@ -125,7 +143,7 @@ def _ci(ci: tuple[float, float]) -> str:
 def format_report(s: dict, title: str) -> str:
     lines = [f"# {title}", ""]
     lines.append(
-        f"{s['n_labeled']} labeled awards ({s['n_human_hazard']} hazard research per human label; "
+        f"{s['n_labeled']} labeled awards ({s['n_human_hazard']} hazard research per reference label; "
         f"{s['n_unsure']} marked unsure). {s['n_failed_extractions']} failed extractions, "
         "scored as empty predictions."
     )
@@ -137,7 +155,7 @@ def format_report(s: dict, title: str) -> str:
         "|---|---|---|---|",
         f"| Is hazard research | accuracy | {_pct(b['accuracy'])} | {_ci(b['accuracy_ci'])} |",
         f"| Is hazard research | precision / recall | {_pct(b['precision'])} / {_pct(b['recall'])} | |",
-        f"| Primary hazard | accuracy (human-positive items, n={p['n']}) | {_pct(p['accuracy'])} | {_ci(p['accuracy_ci'])} |",
+        f"| Primary hazard | accuracy (reference-positive items, n={p['n']}) | {_pct(p['accuracy'])} | {_ci(p['accuracy_ci'])} |",
     ]  # fmt: skip
     for key, name in [
         ("hazard_types", "Hazard types"),
@@ -150,11 +168,25 @@ def format_report(s: dict, title: str) -> str:
             f"| {name} | micro P / R / F1 | {_pct(m['micro']['precision'])} / "
             f"{_pct(m['micro']['recall'])} / {_pct(m['micro']['f1'])} | |"
         )
-        lines.append(f"| {name} | exact set match | {_pct(m['exact_match'])} | {_ci(m['exact_match_ci'])} |")
+        lines.append(
+            f"| {name} | exact set match | {_pct(m['exact_match'])} | {_ci(m['exact_match_ci'])} |"
+        )
     loc = s["has_us_location"]
-    lines.append(f"| Has a U.S. location | accuracy | {_pct(loc['accuracy'])} | {_ci(loc['accuracy_ci'])} |")
+    lines.append(
+        f"| Has a U.S. location | accuracy | {_pct(loc['accuracy'])} | {_ci(loc['accuracy_ci'])} |"
+    )
+    m, loc = s["us_state_codes_hazard"], s["has_us_location_hazard"]
+    lines += [
+        f"| U.S. states, reference-positive items (n={m['n']}) | micro P / R / F1 | {_pct(m['micro']['precision'])} / {_pct(m['micro']['recall'])} / {_pct(m['micro']['f1'])} | |",
+        f"| U.S. states, reference-positive items | exact set match | {_pct(m['exact_match'])} | {_ci(m['exact_match_ci'])} |",
+        f"| Has a U.S. location, reference-positive items | accuracy | {_pct(loc['accuracy'])} | {_ci(loc['accuracy_ci'])} |",
+    ]  # fmt: skip
 
-    for key, name in [("infrastructure_sectors", "Sector"), ("hazard_types", "Hazard type")]:
+    for key, name in [
+        ("infrastructure_sectors", "Sector"),
+        ("hazard_types", "Hazard type"),
+        ("research_types", "Research type"),
+    ]:
         lines += ["", f"## Per-class: {name}", "", "| Class | Precision | Recall | TP | FP | FN |", "|---|---|---|---|---|---|"]  # fmt: skip
         for c, v in s[key]["per_class"].items():
             lines.append(f"| {c} | {_pct(v['precision'])} | {_pct(v['recall'])} | {v['tp']} | {v['fp']} | {v['fn']} |")  # fmt: skip
@@ -173,16 +205,46 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--set", default="gold", choices=["gold", "dev"])
     ap.add_argument("--preds", type=Path, default=DEFAULT_PREDS)
+    ap.add_argument(
+        "--annotator",
+        default="human",
+        help="whose labels to score against: human (default) or a model name, e.g. claude-opus-5-5",
+    )
     args = ap.parse_args(argv)
 
-    labels = load_labels(labels_path(args.set))
+    lpath = labels_path(args.set, annotator=args.annotator)
+    labels = load_labels(lpath)
     if not labels:
-        raise SystemExit(f"No labels yet in {labels_path(args.set)}")
+        raise SystemExit(f"No labels yet in {lpath}")
+    if {lb.annotator for lb in labels.values()} != {args.annotator}:
+        raise SystemExit(f"{lpath} has labels from a different annotator than {args.annotator!r}")
     preds, model, pv = load_preds(args.preds)
     s = score(labels, preds)
-    title = f"Extraction accuracy: {args.set} set, {model}, prompt {pv}"
-    report = format_report(s, title)
-    out = GOLD_DIR / f"{args.set}_report_{model.replace(':', '_')}_{pv}.md"
+    tag = f"{model.replace(':', '_')}_{pv}"
+    if args.annotator == "human":
+        title = f"Extraction accuracy: {args.set} set, {model}, prompt {pv}"
+        report = format_report(s, title)
+        out = GOLD_DIR / f"{args.set}_report_{tag}.md"
+    else:
+        title = f"Agreement with {args.annotator} labels: {args.set} set, {model}, prompt {pv}"
+        caveat = (
+            f"> **Not human validation.** The reference labels were written by {args.annotator}, "
+            "an LLM, from the title and abstract under the same labeling guide, without seeing "
+            f"{model}'s output. These numbers measure agreement between two models. Errors the "
+            "two models share are invisible here, so treat agreement as an upper bound on accuracy "
+            "until a human-labeled sample checks the reference labels."
+        )
+        negatives = [lb for lb in labels.values() if not lb.is_hazard_research]
+        if negatives and not any(
+            lb.infrastructure_sectors or lb.research_types or lb.us_state_codes for lb in negatives
+        ):
+            caveat += (
+                "\n>\n> The reference leaves sectors, research types and location empty on items it "
+                "marks as not hazard research, so any model tags on those items count as false "
+                "positives. The location rows limited to reference-positive items avoid this."
+            )
+        report = format_report(s, title).replace("\n\n", f"\n\n{caveat}\n\n", 1)
+        out = GOLD_DIR / f"{args.set}_report_{tag}_vs_{args.annotator}.md"
     out.write_text(report, encoding="utf-8")
     (out.with_suffix(".json")).write_text(json.dumps(s, indent=1, default=str), encoding="utf-8")
     print(report)

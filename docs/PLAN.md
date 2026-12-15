@@ -6,18 +6,18 @@
 - [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download run: 14,874 unique awards
 - [ ] 1b. Check SBIR.gov API health; add if working
 - [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures)
-- [ ] 3. Gold set: sets drawn and blind labeling app built; labeling not started (100 gold + 50 dev)
+- [x] 3. Gold set: 100 gold items labeled by Claude (LLM reference labels, user's decision); 1 human label. Dev set unlabeled.
 - [ ] 4. Agent: geocoding tool, related-abstract search tool, audit log
 - [ ] 5. RAG: embeddings + Chroma/FAISS, cited answers
-- [ ] 6. Gap analysis: NRI download, county/state coverage, gap score, Moran's I / LISA
-- [ ] 7. Validation report: accuracy per field on held-out gold items
+- [ ] 6. Gap analysis: state level built and run on unvalidated v3 extractions (`docs/results/gap_state_qwen2.5_7b_v3.md`); re-run after validation / prompt fixes
+- [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`); no human-verified accuracy yet
 - [ ] 8. Display: Streamlit app (or Nerd Map layer)
 - [ ] 9. Write-up: methods, limitations, results
 
 ## Key design decisions (fill in as made)
 
-- LLM backend:
+- LLM backend: local Ollama, `qwen2.5:7b` (no paid APIs)
 - Embedding model:
 - Vector store:
-- Geographic unit:
-- Gap score definition:
+- Geographic unit: state (50 + DC). Extracted locations are almost all state-level.
+- Gap score definition: expected awards = total awards x state's share of NRI Expected Annual Loss (summed over the 11 searched hazards); gap = ln((observed + 1) / (expected + 1)). Flag = EAL in top third, expected >= 3, observed < 50% of expected. Spatial: queen contiguity on the contiguous 48 + DC, Moran's I and LISA, 999 permutations.
