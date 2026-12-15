@@ -153,3 +153,32 @@ def test_failure_recorded(tmp_path):
     backend = FakeBackend(["x", "y"])
     summary = runmod.run(backend, [award()], cache_root=tmp_path / "c", out_dir=tmp_path / "o")
     assert summary == {**summary, "ok": 0, "failed": 1}
+
+
+def test_non_us_state_codes_dropped():
+    from hazard_gap.extract.schema import GeoFocus
+
+    assert GeoFocus(name="Peru", level="international", us_state_codes=["PE"]).us_state_codes == []
+    assert GeoFocus(name="x", level="region", us_state_codes=["WA", "XX", "VI"]).us_state_codes == [
+        "VI",
+        "WA",
+    ]
+
+
+def test_list_caps_only_shape_the_generation_schema():
+    props = Extraction.model_json_schema()["properties"]
+    assert props["infrastructure_sectors"]["maxItems"] == 4
+    # Not enforced on parse, so older cached outputs with longer lists still load.
+    e = Extraction(
+        hazard_evidence="x", primary_hazard=None, is_hazard_research=False,
+        research_types=["sensing", "modeling", "hardening", "recovery"],
+    )  # fmt: skip
+    assert len(e.research_types) == 4
+
+
+def test_repeated_list_items_deduped():
+    e = Extraction(
+        hazard_evidence="x", primary_hazard="earthquake", is_hazard_research=True,
+        hazard_types=["earthquake"], infrastructure_sectors=["buildings"] * 4,
+    )  # fmt: skip
+    assert e.infrastructure_sectors == ["buildings"]

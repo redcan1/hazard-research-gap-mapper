@@ -603,6 +603,138 @@
    }
   }
  },
+ "infrastructure_sectors_hazard": {
+  "n": 62,
+  "micro": {
+   "precision": 0.3333333333333333,
+   "recall": 0.4444444444444444,
+   "f1": 0.380952380952381,
+   "tp": 8,
+   "fp": 16,
+   "fn": 10
+  },
+  "exact_match": 0.7096774193548387,
+  "exact_match_ci": [
+   0.5871211868886292,
+   0.8077659361460481
+  ],
+  "per_class": {
+   "agriculture": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "buildings": {
+    "precision": 1.0,
+    "recall": 0.5555555555555556,
+    "f1": 0.7142857142857143,
+    "tp": 5,
+    "fp": 0,
+    "fn": 4
+   },
+   "military": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 14,
+    "fn": 0
+   },
+   "transportation": {
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.6666666666666666,
+    "tp": 2,
+    "fp": 2,
+    "fn": 0
+   },
+   "water": {
+    "precision": 1.0,
+    "recall": 0.16666666666666666,
+    "f1": 0.2857142857142857,
+    "tp": 1,
+    "fp": 0,
+    "fn": 5
+   }
+  }
+ },
+ "research_types_hazard": {
+  "n": 62,
+  "micro": {
+   "precision": 0.6287878787878788,
+   "recall": 0.8137254901960784,
+   "f1": 0.7094017094017094,
+   "tp": 83,
+   "fp": 49,
+   "fn": 19
+  },
+  "exact_match": 0.41935483870967744,
+  "exact_match_ci": [
+   0.30477395467281665,
+   0.5433463826215384
+  ],
+  "per_class": {
+   "basic_science": {
+    "precision": 0.7567567567567568,
+    "recall": 0.9333333333333333,
+    "f1": 0.835820895522388,
+    "tp": 28,
+    "fp": 9,
+    "fn": 2
+   },
+   "education": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 4,
+    "fn": 1
+   },
+   "hardening": {
+    "precision": 0.5882352941176471,
+    "recall": 1.0,
+    "f1": 0.7407407407407407,
+    "tp": 10,
+    "fp": 7,
+    "fn": 0
+   },
+   "modeling": {
+    "precision": 0.6923076923076923,
+    "recall": 0.8709677419354839,
+    "f1": 0.7714285714285716,
+    "tp": 27,
+    "fp": 12,
+    "fn": 4
+   },
+   "recovery": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 5
+   },
+   "sensing": {
+    "precision": 0.6428571428571429,
+    "recall": 0.5625,
+    "f1": 0.6000000000000001,
+    "tp": 9,
+    "fp": 5,
+    "fn": 7
+   },
+   "social_behavioral": {
+    "precision": 0.45,
+    "recall": 1.0,
+    "f1": 0.6206896551724138,
+    "tp": 9,
+    "fp": 11,
+    "fn": 0
+   }
+  }
+ },
  "us_state_codes_hazard": {
   "n": 62,
   "micro": {

@@ -2,7 +2,7 @@
 
 > **Not human validation.** The reference labels were written by claude-opus-5-5, an LLM, from the title and abstract under the same labeling guide, without seeing qwen2.5:7b's output. These numbers measure agreement between two models. Errors the two models share are invisible here, so treat agreement as an upper bound on accuracy until a human-labeled sample checks the reference labels.
 >
-> The reference leaves sectors, research types and location empty on items it marks as not hazard research, so any model tags on those items count as false positives. The location rows limited to reference-positive items avoid this.
+> The reference leaves sectors, research types and location empty on items it marks as not hazard research, so any model tags on those items count as false positives. The rows limited to reference-positive items avoid this.
 
 100 labeled awards (62 hazard research per reference label; 23 marked unsure). 0 failed extractions, scored as empty predictions.
 
@@ -20,6 +20,8 @@
 | U.S. states | micro P / R / F1 | 22% / 37% / 27% | |
 | U.S. states | exact set match | 72% | 63%–80% |
 | Has a U.S. location | accuracy | 75% | 66%–82% |
+| Sectors, reference-positive items (n=62) | micro P / R / F1 | 33% / 44% / 38% | |
+| Research types, reference-positive items (n=62) | micro P / R / F1 | 63% / 81% / 71% | |
 | U.S. states, reference-positive items (n=62) | micro P / R / F1 | 35% / 37% / 36% | |
 | U.S. states, reference-positive items | exact set match | 73% | 60%–82% |
 | Has a U.S. location, reference-positive items | accuracy | 77% | 66%–86% |

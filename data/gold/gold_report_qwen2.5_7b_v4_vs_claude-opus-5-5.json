@@ -1,0 +1,928 @@
+{
+ "n_labeled": 100,
+ "n_failed_extractions": 0,
+ "failed_ids": [],
+ "n_unsure": 23,
+ "n_human_hazard": 62,
+ "is_hazard_research": {
+  "n": 100,
+  "accuracy": 0.84,
+  "accuracy_ci": [
+   0.7557955544110557,
+   0.8990479765052628
+  ],
+  "precision": 0.9791666666666666,
+  "recall": 0.7580645161290323,
+  "f1": 0.8545454545454544,
+  "tp": 47,
+  "fp": 1,
+  "fn": 15
+ },
+ "primary_hazard": {
+  "n": 62,
+  "accuracy": 0.6129032258064516,
+  "accuracy_ci": [
+   0.48847616205780997,
+   0.7241553657300932
+  ],
+  "note": "on items the human labeled as hazard research"
+ },
+ "hazard_types": {
+  "n": 100,
+  "micro": {
+   "precision": 0.9433962264150944,
+   "recall": 0.6024096385542169,
+   "f1": 0.7352941176470588,
+   "tp": 50,
+   "fp": 3,
+   "fn": 33
+  },
+  "exact_match": 0.73,
+  "exact_match_ci": [
+   0.6356769977376873,
+   0.8073053908233518
+  ],
+  "per_class": {
+   "drought": {
+    "precision": 0.8333333333333334,
+    "recall": 0.7142857142857143,
+    "f1": 0.7692307692307692,
+    "tp": 5,
+    "fp": 1,
+    "fn": 2
+   },
+   "earthquake": {
+    "precision": 1.0,
+    "recall": 0.8095238095238095,
+    "f1": 0.8947368421052632,
+    "tp": 17,
+    "fp": 0,
+    "fn": 4
+   },
+   "extreme_heat": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "flood": {
+    "precision": 0.8333333333333334,
+    "recall": 0.5882352941176471,
+    "f1": 0.6896551724137931,
+    "tp": 10,
+    "fp": 2,
+    "fn": 7
+   },
+   "hurricane": {
+    "precision": 1.0,
+    "recall": 0.4,
+    "f1": 0.5714285714285715,
+    "tp": 4,
+    "fp": 0,
+    "fn": 6
+   },
+   "landslide": {
+    "precision": 1.0,
+    "recall": 0.25,
+    "f1": 0.4,
+    "tp": 1,
+    "fp": 0,
+    "fn": 3
+   },
+   "other": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 2
+   },
+   "tornado": {
+    "precision": 1.0,
+    "recall": 0.75,
+    "f1": 0.8571428571428571,
+    "tp": 3,
+    "fp": 0,
+    "fn": 1
+   },
+   "tsunami": {
+    "precision": 1.0,
+    "recall": 0.75,
+    "f1": 0.8571428571428571,
+    "tp": 3,
+    "fp": 0,
+    "fn": 1
+   },
+   "volcanic": {
+    "precision": 1.0,
+    "recall": 0.25,
+    "f1": 0.4,
+    "tp": 1,
+    "fp": 0,
+    "fn": 3
+   },
+   "wildfire": {
+    "precision": 1.0,
+    "recall": 0.5714285714285714,
+    "f1": 0.7272727272727273,
+    "tp": 4,
+    "fp": 0,
+    "fn": 3
+   },
+   "winter_storm": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   }
+  }
+ },
+ "infrastructure_sectors": {
+  "n": 100,
+  "micro": {
+   "precision": 0.5294117647058824,
+   "recall": 0.5,
+   "f1": 0.5142857142857143,
+   "tp": 9,
+   "fp": 8,
+   "fn": 9
+  },
+  "exact_match": 0.86,
+  "exact_match_ci": [
+   0.7786263961619276,
+   0.914737342455351
+  ],
+  "per_class": {
+   "agriculture": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "buildings": {
+    "precision": 0.8,
+    "recall": 0.4444444444444444,
+    "f1": 0.5714285714285714,
+    "tp": 4,
+    "fp": 1,
+    "fn": 5
+   },
+   "communications": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "power_grid": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 2,
+    "fn": 0
+   },
+   "transportation": {
+    "precision": 0.6666666666666666,
+    "recall": 1.0,
+    "f1": 0.8,
+    "tp": 2,
+    "fp": 1,
+    "fn": 0
+   },
+   "water": {
+    "precision": 0.5,
+    "recall": 0.5,
+    "f1": 0.5,
+    "tp": 3,
+    "fp": 3,
+    "fn": 3
+   }
+  }
+ },
+ "research_types": {
+  "n": 100,
+  "micro": {
+   "precision": 0.48091603053435117,
+   "recall": 0.6176470588235294,
+   "f1": 0.5407725321888412,
+   "tp": 63,
+   "fp": 68,
+   "fn": 39
+  },
+  "exact_match": 0.27,
+  "exact_match_ci": [
+   0.1926946091766482,
+   0.3643230022623127
+  ],
+  "per_class": {
+   "basic_science": {
+    "precision": 0.42,
+    "recall": 0.7,
+    "f1": 0.525,
+    "tp": 21,
+    "fp": 29,
+    "fn": 9
+   },
+   "education": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 4,
+    "fn": 1
+   },
+   "hardening": {
+    "precision": 0.3684210526315789,
+    "recall": 0.7,
+    "f1": 0.48275862068965514,
+    "tp": 7,
+    "fp": 12,
+    "fn": 3
+   },
+   "modeling": {
+    "precision": 0.631578947368421,
+    "recall": 0.7741935483870968,
+    "f1": 0.6956521739130435,
+    "tp": 24,
+    "fp": 14,
+    "fn": 7
+   },
+   "recovery": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 5
+   },
+   "sensing": {
+    "precision": 0.4444444444444444,
+    "recall": 0.25,
+    "f1": 0.32,
+    "tp": 4,
+    "fp": 5,
+    "fn": 12
+   },
+   "social_behavioral": {
+    "precision": 0.7,
+    "recall": 0.7777777777777778,
+    "f1": 0.7368421052631577,
+    "tp": 7,
+    "fp": 3,
+    "fn": 2
+   }
+  }
+ },
+ "us_state_codes": {
+  "n": 100,
+  "micro": {
+   "precision": 0.4375,
+   "recall": 0.6,
+   "f1": 0.5060240963855421,
+   "tp": 21,
+   "fp": 27,
+   "fn": 14
+  },
+  "exact_match": 0.81,
+  "exact_match_ci": [
+   0.7222097592919214,
+   0.8748534600729574
+  ],
+  "per_class": {
+   "AK": {
+    "precision": 0.6,
+    "recall": 1.0,
+    "f1": 0.7499999999999999,
+    "tp": 3,
+    "fp": 2,
+    "fn": 0
+   },
+   "AR": {
+    "precision": 1.0,
+    "recall": 0.5,
+    "f1": 0.6666666666666666,
+    "tp": 1,
+    "fp": 0,
+    "fn": 1
+   },
+   "AZ": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 1
+   },
+   "CA": {
+    "precision": 0.16666666666666666,
+    "recall": 1.0,
+    "f1": 0.2857142857142857,
+    "tp": 1,
+    "fp": 5,
+    "fn": 0
+   },
+   "CO": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 2,
+    "fn": 0
+   },
+   "CT": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "FL": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "HI": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "ID": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "LA": {
+    "precision": 0.5,
+    "recall": 0.5,
+    "f1": 0.5,
+    "tp": 1,
+    "fp": 1,
+    "fn": 1
+   },
+   "MA": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "ME": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "MI": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "MO": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "MS": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "MT": {
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.6666666666666666,
+    "tp": 1,
+    "fp": 1,
+    "fn": 0
+   },
+   "NC": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "NH": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "NJ": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "NM": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "NV": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "NY": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "OR": {
+    "precision": 0.5,
+    "recall": 0.5,
+    "f1": 0.5,
+    "tp": 2,
+    "fp": 2,
+    "fn": 2
+   },
+   "PR": {
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.6666666666666666,
+    "tp": 1,
+    "fp": 1,
+    "fn": 0
+   },
+   "RI": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "SC": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "TX": {
+    "precision": 0.6666666666666666,
+    "recall": 1.0,
+    "f1": 0.8,
+    "tp": 2,
+    "fp": 1,
+    "fn": 0
+   },
+   "UT": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "VA": {
+    "precision": 0.5,
+    "recall": 1.0,
+    "f1": 0.6666666666666666,
+    "tp": 1,
+    "fp": 1,
+    "fn": 0
+   },
+   "VT": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "WA": {
+    "precision": 0.5,
+    "recall": 0.5,
+    "f1": 0.5,
+    "tp": 2,
+    "fp": 2,
+    "fn": 2
+   },
+   "WY": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   }
+  }
+ },
+ "infrastructure_sectors_hazard": {
+  "n": 62,
+  "micro": {
+   "precision": 0.6428571428571429,
+   "recall": 0.5,
+   "f1": 0.5625000000000001,
+   "tp": 9,
+   "fp": 5,
+   "fn": 9
+  },
+  "exact_match": 0.8225806451612904,
+  "exact_match_ci": [
+   0.7095819851661977,
+   0.8979366656563825
+  ],
+  "per_class": {
+   "agriculture": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "buildings": {
+    "precision": 0.8,
+    "recall": 0.4444444444444444,
+    "f1": 0.5714285714285714,
+    "tp": 4,
+    "fp": 1,
+    "fn": 5
+   },
+   "power_grid": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "transportation": {
+    "precision": 0.6666666666666666,
+    "recall": 1.0,
+    "f1": 0.8,
+    "tp": 2,
+    "fp": 1,
+    "fn": 0
+   },
+   "water": {
+    "precision": 0.6,
+    "recall": 0.5,
+    "f1": 0.5454545454545454,
+    "tp": 3,
+    "fp": 2,
+    "fn": 3
+   }
+  }
+ },
+ "research_types_hazard": {
+  "n": 62,
+  "micro": {
+   "precision": 0.7241379310344828,
+   "recall": 0.6176470588235294,
+   "f1": 0.6666666666666667,
+   "tp": 63,
+   "fp": 24,
+   "fn": 39
+  },
+  "exact_match": 0.41935483870967744,
+  "exact_match_ci": [
+   0.30477395467281665,
+   0.5433463826215384
+  ],
+  "per_class": {
+   "basic_science": {
+    "precision": 0.8076923076923077,
+    "recall": 0.7,
+    "f1": 0.75,
+    "tp": 21,
+    "fp": 5,
+    "fn": 9
+   },
+   "education": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 1
+   },
+   "hardening": {
+    "precision": 0.4666666666666667,
+    "recall": 0.7,
+    "f1": 0.56,
+    "tp": 7,
+    "fp": 8,
+    "fn": 3
+   },
+   "modeling": {
+    "precision": 0.75,
+    "recall": 0.7741935483870968,
+    "f1": 0.7619047619047619,
+    "tp": 24,
+    "fp": 8,
+    "fn": 7
+   },
+   "recovery": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 5
+   },
+   "sensing": {
+    "precision": 0.6666666666666666,
+    "recall": 0.25,
+    "f1": 0.36363636363636365,
+    "tp": 4,
+    "fp": 2,
+    "fn": 12
+   },
+   "social_behavioral": {
+    "precision": 1.0,
+    "recall": 0.7777777777777778,
+    "f1": 0.8750000000000001,
+    "tp": 7,
+    "fp": 0,
+    "fn": 2
+   }
+  }
+ },
+ "us_state_codes_hazard": {
+  "n": 62,
+  "micro": {
+   "precision": 0.84,
+   "recall": 0.6,
+   "f1": 0.7000000000000001,
+   "tp": 21,
+   "fp": 4,
+   "fn": 14
+  },
+  "exact_match": 0.8548387096774194,
+  "exact_match_ci": [
+   0.7465637464683084,
+   0.92170676943653
+  ],
+  "per_class": {
+   "AK": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 3,
+    "fp": 0,
+    "fn": 0
+   },
+   "AR": {
+    "precision": 1.0,
+    "recall": 0.5,
+    "f1": 0.6666666666666666,
+    "tp": 1,
+    "fp": 0,
+    "fn": 1
+   },
+   "AZ": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "CA": {
+    "precision": 0.25,
+    "recall": 1.0,
+    "f1": 0.4,
+    "tp": 1,
+    "fp": 3,
+    "fn": 0
+   },
+   "CT": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "FL": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "HI": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "LA": {
+    "precision": 1.0,
+    "recall": 0.5,
+    "f1": 0.6666666666666666,
+    "tp": 1,
+    "fp": 0,
+    "fn": 1
+   },
+   "MA": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "ME": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "MI": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "MO": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "MS": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "MT": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "NH": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "NJ": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "NY": {
+    "precision": 0.0,
+    "recall": NaN,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "OR": {
+    "precision": 1.0,
+    "recall": 0.5,
+    "f1": 0.6666666666666666,
+    "tp": 2,
+    "fp": 0,
+    "fn": 2
+   },
+   "PR": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "RI": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "TX": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "VA": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "VT": {
+    "precision": NaN,
+    "recall": 0.0,
+    "f1": 0.0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1
+   },
+   "WA": {
+    "precision": 1.0,
+    "recall": 0.5,
+    "f1": 0.6666666666666666,
+    "tp": 2,
+    "fp": 0,
+    "fn": 2
+   }
+  }
+ },
+ "has_us_location_hazard": {
+  "n": 62,
+  "accuracy": 0.8870967741935484,
+  "accuracy_ci": [
+   0.7848003079004455,
+   0.9442220730866508
+  ],
+  "precision": 0.8888888888888888,
+  "recall": 0.7619047619047619,
+  "f1": 0.8205128205128205,
+  "tp": 16,
+  "fp": 2,
+  "fn": 5
+ },
+ "has_us_location": {
+  "n": 100,
+  "accuracy": 0.83,
+  "accuracy_ci": [
+   0.7445181876635703,
+   0.8910652394022684
+  ],
+  "precision": 0.5714285714285714,
+  "recall": 0.7619047619047619,
+  "f1": 0.6530612244897959,
+  "tp": 16,
+  "fp": 12,
+  "fn": 5
+ }
+}

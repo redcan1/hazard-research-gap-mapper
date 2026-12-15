@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Hazard = Literal[
     "hurricane",  # incl. tropical cyclone, storm surge
@@ -65,7 +65,8 @@ class GeoFocus(BaseModel):
             codes.add(key.upper())
         elif key in US_STATES:
             codes.add(US_STATES[key])
-        self.us_state_codes = sorted(codes)
+        # Drop codes that are not U.S. states/territories (models emit "CR" for Costa Rica, etc.).
+        self.us_state_codes = sorted(codes & set(US_STATES.values()))
         return self
 
 
@@ -76,23 +77,38 @@ class Extraction(BaseModel):
         description="One sentence: which natural hazards (if any) the project studies and how, "
         "quoting key words from the abstract. Write this before the other fields."
     )
+    # maxItems only shapes the generation grammar sent to Ollama (it stops repetition loops such
+    # as "buildings", "buildings", ...); it is not enforced when parsing, so older caches still load.
     hazard_types: list[Hazard] = Field(
-        default_factory=list, description="Natural hazards the project addresses; empty if none"
+        default_factory=list,
+        description="Natural hazards the project addresses; empty if none",
+        json_schema_extra={"maxItems": 5},
     )
     primary_hazard: Hazard | None = Field(description="The main hazard, or null if none")
     infrastructure_sectors: list[Sector] = Field(
-        default_factory=list, description="Infrastructure the research targets; empty if none"
+        default_factory=list,
+        description="Infrastructure the research targets; empty if none",
+        json_schema_extra={"maxItems": 4},
     )
-    research_types: list[ResearchType] = Field(default_factory=list)
+    research_types: list[ResearchType] = Field(
+        default_factory=list, json_schema_extra={"maxItems": 3}
+    )
     geographic_focus: list[GeoFocus] = Field(
         default_factory=list,
         description="Where the research is aimed (study sites/regions). NOT the institution's location. "
         "Empty if no specific place.",
+        json_schema_extra={"maxItems": 8},
     )
     is_hazard_research: bool = Field(
         description="True if a natural hazard (its causes, prediction, impacts, risk, mitigation, "
         "response, or recovery) is a main topic of the project; false if only mentioned in passing."
     )
+
+    @field_validator("hazard_types", "infrastructure_sectors", "research_types")
+    @classmethod
+    def dedupe(cls, v: list[str]) -> list[str]:
+        """Drop repeats, keeping order (the model can loop: "buildings", "buildings", ...)."""
+        return list(dict.fromkeys(v))
 
 
 US_STATES: dict[str, str] = {

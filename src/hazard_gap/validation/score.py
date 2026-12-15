@@ -118,6 +118,14 @@ def score(labels: dict[str, HumanLabel], preds: dict[str, dict | None]) -> dict:
             [(set(L[i].research_types), set(P[i]["research_types"])) for i in ids]
         ),
         "us_state_codes": multilabel([(set(L[i].us_state_codes), pred_states(P[i])) for i in ids]),
+        # Sectors and research types on reference-positive items only: the gap analysis ignores
+        # non-hazard awards, and the reference leaves these fields empty on them.
+        "infrastructure_sectors_hazard": multilabel(
+            [(set(L[i].infrastructure_sectors), set(P[i]["infrastructure_sectors"])) for i in hz]
+        ),
+        "research_types_hazard": multilabel(
+            [(set(L[i].research_types), set(P[i]["research_types"])) for i in hz]
+        ),
         # Location on reference-positive items only: the population the gap map uses, and
         # robust to a labeler who skipped location on non-hazard items.
         "us_state_codes_hazard": multilabel(
@@ -175,6 +183,18 @@ def format_report(s: dict, title: str) -> str:
     lines.append(
         f"| Has a U.S. location | accuracy | {_pct(loc['accuracy'])} | {_ci(loc['accuracy_ci'])} |"
     )
+    for key, name in [
+        ("infrastructure_sectors_hazard", "Sectors"),
+        ("research_types_hazard", "Research types"),
+    ]:
+        if key not in s:  # reports saved before these rows existed
+            continue
+        m = s[key]
+        lines.append(
+            f"| {name}, reference-positive items (n={m['n']}) | micro P / R / F1 | "
+            f"{_pct(m['micro']['precision'])} / {_pct(m['micro']['recall'])} / "
+            f"{_pct(m['micro']['f1'])} | |"
+        )
     m, loc = s["us_state_codes_hazard"], s["has_us_location_hazard"]
     lines += [
         f"| U.S. states, reference-positive items (n={m['n']}) | micro P / R / F1 | {_pct(m['micro']['precision'])} / {_pct(m['micro']['recall'])} / {_pct(m['micro']['f1'])} | |",
@@ -241,7 +261,7 @@ def main(argv: list[str] | None = None) -> None:
             caveat += (
                 "\n>\n> The reference leaves sectors, research types and location empty on items it "
                 "marks as not hazard research, so any model tags on those items count as false "
-                "positives. The location rows limited to reference-positive items avoid this."
+                "positives. The rows limited to reference-positive items avoid this."
             )
         report = format_report(s, title).replace("\n\n", f"\n\n{caveat}\n\n", 1)
         out = GOLD_DIR / f"{args.set}_report_{tag}_vs_{args.annotator}.md"

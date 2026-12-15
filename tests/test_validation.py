@@ -101,3 +101,24 @@ def test_location_scored_on_reference_positive_items():
     assert s["us_state_codes"]["micro"]["precision"] == pytest.approx(0.5)
     assert s["us_state_codes_hazard"]["micro"]["f1"] == pytest.approx(1.0)
     assert s["has_us_location_hazard"]["n"] == 1
+
+
+def test_sectors_and_research_types_scored_on_reference_positive_items():
+    L = {
+        "1": sets.HumanLabel(id="1", is_hazard_research=True, primary_hazard="flood",
+                             hazard_types=["flood"], research_types=["modeling"],
+                             infrastructure_sectors=["water"]),
+        "2": sets.HumanLabel(id="2", is_hazard_research=False),  # fields left empty
+    }  # fmt: skip
+    P = {
+        "1": {**sc.EMPTY_PRED, "is_hazard_research": True, "primary_hazard": "flood",
+              "hazard_types": ["flood"], "research_types": ["modeling"],
+              "infrastructure_sectors": ["water"]},
+        "2": {**sc.EMPTY_PRED, "research_types": ["basic_science"],
+              "infrastructure_sectors": ["military"]},
+    }  # fmt: skip
+    s = sc.score(L, P)
+    assert s["research_types"]["micro"]["precision"] == pytest.approx(0.5)
+    assert s["research_types_hazard"]["micro"]["f1"] == pytest.approx(1.0)
+    assert s["infrastructure_sectors_hazard"]["n"] == 1
+    assert "Research types, reference-positive items (n=1)" in sc.format_report(s, "t")
