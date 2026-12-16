@@ -138,3 +138,31 @@ def test_collapse_to_projects_counts_each_project_once():
     assert cstats["project_award_ids"]["11"] == ["10", "11", "12"]
     award_counts, _ = coverage.state_coverage(rows)
     assert award_counts.loc["TX", "n_all"] == 2  # per-award counting double-counts the project
+
+
+def test_states_override_replaces_model_states():
+    rows = [row(1, ["CO"]), row(2, ["TX"]), row(3, [], hazards=["flood"])]
+    counts, stats = coverage.state_coverage(rows, states_override={"1": {"AZ"}, "3": {"AK", "PR"}})
+    assert counts.loc["AZ", "n_all"] == 1 and counts.loc["CO", "n_all"] == 0
+    assert counts.loc["TX", "n_all"] == 1  # not overridden
+    assert counts.loc["AK", "n_all"] == 1  # PR dropped: not one of the 50 states + DC
+    assert stats["located_us_state"] == 3
+
+
+def test_compare_summary_and_paired_agreement():
+    from hazard_gap.analysis import compare
+
+    base = [
+        row(1, ["TX"]),
+        row(2, ["CO", "UT", "WY", "NV", "ID"]),
+        row(3, ["CA"]),
+        row(4, [], failed=True),
+    ]
+    new = [row(1, ["TX"]), row(2, ["UT"]), row(3, ["CA"], hazard=False), row(4, ["OR"])]
+    s = compare.extraction_summary(base)
+    assert (s["projects"], s["failed"], s["hazard_research"], s["located"]) == (4, 1, 3, 3)
+    assert s["located_5plus_states"] == 1
+    p = compare.paired(base, new)
+    assert p["common"] == 3
+    assert p["flips"][(True, True)] == 2 and p["flips"][(True, False)] == 1
+    assert (p["both_hazard_located_either"], p["same_states"]) == (2, 1)

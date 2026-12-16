@@ -66,8 +66,13 @@ def collapse_to_projects(rows: Iterable[dict], key_of: dict[str, str]) -> tuple[
     return out, stats
 
 
-def state_coverage(rows: Iterable[dict]) -> tuple[pd.DataFrame, dict]:
+def state_coverage(
+    rows: Iterable[dict], states_override: dict[str, set[str]] | None = None
+) -> tuple[pd.DataFrame, dict]:
     """Return (counts, stats).
+
+    states_override: award ID -> U.S. states to use instead of the model's (e.g. the
+      geocoder-corrected states from ``agent.geocheck``); rows not in it keep the model's.
 
     counts: index = 50 states + DC, columns n_all and n_<hazard> for each mapped hazard.
       n_all counts hazard-research awards with at least one mapped hazard (so it matches the
@@ -90,7 +95,10 @@ def state_coverage(rows: Iterable[dict]) -> tuple[pd.DataFrame, dict]:
         if not ex.get("is_hazard_research"):
             continue
         stats["hazard_research"] += 1
-        states = award_states(ex)
+        if states_override is not None and str(r["id"]) in states_override:
+            states = set(states_override[str(r["id"])]) & set(STATES_50_DC)
+        else:
+            states = award_states(ex)
         if not states:
             continue
         stats["located_us_state"] += 1

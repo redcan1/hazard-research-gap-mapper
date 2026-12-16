@@ -29,7 +29,7 @@ import pandas as pd
 from ..corpus import project_groups
 from ..extract.run import AWARDS_PATH, load_awards
 from ..validation.sets import read_jsonl
-from .coverage import collapse_to_projects, state_coverage
+from .coverage import award_states, collapse_to_projects, state_coverage
 from .gap import NONCONTIGUOUS, flag_gaps, gap_table, morans, queen_weights
 from .nri import HAZARD_TO_NRI, NRI_STATES_CSV, load_nri_states
 
@@ -50,10 +50,16 @@ def load_states_gdf(path: Path = STATES_SHP):
 
 
 def analyze(
-    rows: list[dict], nri: pd.DataFrame, states_gdf, key_of: dict[str, str] | None = None
+    rows: list[dict],
+    nri: pd.DataFrame,
+    states_gdf,
+    key_of: dict[str, str] | None = None,
+    geocheck_records: list[dict] | None = None,
 ) -> dict:
     """Main analysis counts projects (awards sharing an abstract count once) when ``key_of``
-    maps award IDs to project keys; per-award counting is then kept as a sensitivity check."""
+    maps award IDs to project keys; per-award counting is then kept as a sensitivity check.
+    ``geocheck_records`` (output of ``agent.geocheck``) adds a sensitivity check that uses the
+    geocoder-corrected states."""
     award_counts = None
     project_stats = None
     if key_of is not None:
@@ -85,6 +91,21 @@ def analyze(
     frac["rank_corr"] = float(base.rank().corr(t["gap"].rank()))
 
     # Sensitivity: count every award (a multi-institution project counts once per award).
+    geo = None
+    if geocheck_records is not None:
+        from ..agent.geocheck import adjusted_states
+
+        adj = adjusted_states(rows, geocheck_records)
+        ex_by_id = {str(r["id"]): r.get("extraction") or {} for r in rows}
+        changed = {rid: st for rid, st in adj.items() if st != award_states(ex_by_id[rid])}
+        gcounts, gstats = state_coverage(rows, states_override=changed)
+        t = gap_table(gcounts["n_all"], nri["eal_all"])
+        t["flag_gap"] = flag_gaps(t)
+        geo = {"table": t, "moran": morans(t["gap"], w), "changed": changed, "stats": gstats,
+               "rank_corr": float(base.rank().corr(t["gap"].rank())),
+               "records_matched": sum(1 for r in geocheck_records
+                                      if str(r["award_id"]) in adj)}  # fmt: skip
+
     per_award = None
     if award_counts is not None:
         t = gap_table(award_counts["n_all"], nri["eal_all"])
@@ -92,6 +113,7 @@ def analyze(
         per_award["rank_corr"] = float(base.rank().corr(t["gap"].rank()))
     return {"counts": counts, "stats": stats, "results": results, "sensitivity": sens,
             "fractional": frac, "per_award": per_award, "project_stats": project_stats,
+            "geocheck": geo,
             "unit": "project" if key_of is not None else "award"}  # fmt: skip
 
 
@@ -237,6 +259,26 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
             f"{', '.join(fflag[fflag].index) or 'none'}."
         ),
     ]
+
+    gc = out.get("geocheck")
+    if gc is not None:
+        gm, gflag = gc["moran"], gc["table"]["flag_gap"]
+        n_changed = len(gc["changed"])
+        L += [
+            "",
+            "## Sensitivity: geocoder-corrected states",
+            "",
+            (
+                f"States re-checked by geocoding the places the model extracted "
+                f"(`python -m hazard_gap.agent.geocheck`, file `{out.get('geocheck_source', '?')}`). "
+                "Only cities, counties, and sites are corrected; regions keep the model's states. "
+                f"{U.capitalize()}s whose state set changed: {n_changed}. State-{U} attributions: "
+                f"{int(gc['table']['observed'].sum()):,} (main: {int(a['observed'].sum()):,}). "
+                f"Spearman rank correlation of state gap scores with the main analysis: "
+                f"{gc['rank_corr']:.3f}. Moran's I = {gm['I']:.3f} (p = {gm['p_sim']:.3f}). "
+                f"Flagged gap states: {', '.join(gflag[gflag].index) or 'none'}."
+            ),
+        ]
 
     pa = out.get("per_award")
     if pa is not None:
@@ -419,6 +461,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--states", type=Path, default=STATES_SHP)
     ap.add_argument("--awards", type=Path, default=AWARDS_PATH,
                     help="award records, used to group awards with identical abstracts")  # fmt: skip
+    ap.add_argument("--geocheck", type=Path, default=None,
+                    help="geocheck JSONL for the sensitivity check (default: "
+                    "data/processed/geocheck_<model>_<prompt>.jsonl if it exists)")  # fmt: skip
+    ap.add_argument(
+        "--no-geocheck", action="store_true", help="skip the geocoder sensitivity check"
+    )
     ap.add_argument("--count-awards", action="store_true",
                     help="count every award instead of distinct projects (old behavior)")  # fmt: skip
     args = ap.parse_args(argv)
@@ -428,9 +476,17 @@ def main(argv: list[str] | None = None) -> None:
     nri = load_nri_states(args.nri)
     states_gdf = load_states_gdf(args.states)
     key_of = None if args.count_awards else project_groups(load_awards(args.awards, min_year=0))
-    out = analyze(rows, nri, states_gdf, key_of=key_of)
-
     tag = f"{model.replace(':', '_')}_{pv}"
+    gpath = args.geocheck or PROJECT_ROOT / "data" / "processed" / f"geocheck_{tag}.jsonl"
+    records = None
+    if not args.no_geocheck and gpath.exists():
+        records = read_jsonl(gpath)
+    elif args.geocheck:
+        raise SystemExit(f"geocheck file not found: {gpath}")
+    out = analyze(rows, nri, states_gdf, key_of=key_of, geocheck_records=records)
+    if records is not None:
+        out["geocheck_source"] = gpath.relative_to(PROJECT_ROOT).as_posix()
+
     csv_path = PROJECT_ROOT / "data" / "processed" / f"gap_state_{tag}.csv"
     long_table(out, nri).to_csv(csv_path, index=False)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
