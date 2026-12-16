@@ -30,6 +30,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
+from ..corpus import clean_abstract
 from ..extract.run import load_awards, start_year
 from .audit import ToolCallLog
 
@@ -71,11 +72,6 @@ class Searcher(Protocol):
     ) -> list[SearchHit]: ...
 
     def more_like(self, award_id: str, k: int = 5) -> list[SearchHit]: ...
-
-
-def clean_abstract(text: str) -> str:
-    # NSF abstracts sometimes start with the award ID on its own line; collapse whitespace.
-    return re.sub(r"\s+", " ", re.sub(r"^\s*\d{7}\s*", "", text or "")).strip()
 
 
 def snippet(text: str, terms: set[str], width: int = SNIPPET_CHARS) -> str:

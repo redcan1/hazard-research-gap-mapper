@@ -1,6 +1,11 @@
 """State-level research gap analysis.
 
 CLI:  python -m hazard_gap.analysis.run [--preds data/processed/extractions_qwen2.5_7b_v3.jsonl]
+      [--count-awards]
+
+Counting unit: by default awards that share an identical abstract (one NSF award per institution
+in a collaborative project) count once, as one project; ``--count-awards`` counts every award.
+Per-award counting is also reported as a sensitivity check.
 
 Inputs (download first; see docs/DATA_SOURCES.md):
   data/raw/nri/NRI_Table_States/NRI_Table_States.csv         FEMA NRI v1.20 state table
@@ -21,8 +26,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from ..corpus import project_groups
+from ..extract.run import AWARDS_PATH, load_awards
 from ..validation.sets import read_jsonl
-from .coverage import state_coverage
+from .coverage import collapse_to_projects, state_coverage
 from .gap import NONCONTIGUOUS, flag_gaps, gap_table, morans, queen_weights
 from .nri import HAZARD_TO_NRI, NRI_STATES_CSV, load_nri_states
 
@@ -42,7 +49,16 @@ def load_states_gdf(path: Path = STATES_SHP):
     return gdf.set_index("STUSPS").sort_index()
 
 
-def analyze(rows: list[dict], nri: pd.DataFrame, states_gdf) -> dict:
+def analyze(
+    rows: list[dict], nri: pd.DataFrame, states_gdf, key_of: dict[str, str] | None = None
+) -> dict:
+    """Main analysis counts projects (awards sharing an abstract count once) when ``key_of``
+    maps award IDs to project keys; per-award counting is then kept as a sensitivity check."""
+    award_counts = None
+    project_stats = None
+    if key_of is not None:
+        award_counts, _ = state_coverage(rows)
+        rows, project_stats = collapse_to_projects(rows, key_of)
     counts, stats = state_coverage(rows)
     contiguous = states_gdf.loc[[c for c in nri.index if c not in NONCONTIGUOUS]]
     w = queen_weights(contiguous)
@@ -67,8 +83,16 @@ def analyze(rows: list[dict], nri: pd.DataFrame, states_gdf) -> dict:
     t = gap_table(counts["w_all"], nri["eal_all"])
     frac = {"table": t, "moran": morans(t["gap"], w)}
     frac["rank_corr"] = float(base.rank().corr(t["gap"].rank()))
+
+    # Sensitivity: count every award (a multi-institution project counts once per award).
+    per_award = None
+    if award_counts is not None:
+        t = gap_table(award_counts["n_all"], nri["eal_all"])
+        per_award = {"table": t, "moran": morans(t["gap"], w)}
+        per_award["rank_corr"] = float(base.rank().corr(t["gap"].rank()))
     return {"counts": counts, "stats": stats, "results": results, "sensitivity": sens,
-            "fractional": frac}  # fmt: skip
+            "fractional": frac, "per_award": per_award, "project_stats": project_stats,
+            "unit": "project" if key_of is not None else "award"}  # fmt: skip
 
 
 def long_table(out: dict, nri: pd.DataFrame) -> pd.DataFrame:
@@ -91,6 +115,9 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
     s = out["stats"]
     R = out["results"]
     a = R["all"]["table"]
+    U = out.get("unit", "award")
+    ps = out.get("project_stats")
+    tag = f"{model.replace(':', '_')}_{pv}"
     L = [
         f"# State-level research gap analysis ({model}, prompt {pv})",
         "",
@@ -100,24 +127,38 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         ),
         "",
         (
-            "> **Unvalidated.** Coverage counts come from model extractions that have not yet been "
-            "checked against the hand-labeled gold set. Treat these results as provisional until "
-            "validation accuracy is reported."
+            "> **Not human-validated.** The extractions have been checked only by agreement with "
+            "LLM-written reference labels on a 100-award gold set (see "
+            f"`data/gold/gold_report_{tag}_vs_claude-opus-5-5.md`), not against human labels. "
+            "Treat these results as provisional."
         ),
         "",
         "## Inputs",
         "",
+    ]
+    if ps:
+        L.append(
+            f"- NSF awards (start year 2015+) with extraction records: {ps['awards']:,}. NSF gives "
+            "each institution in a collaborative project its own award ID with the same abstract, "
+            f"so awards with an identical abstract are counted as one project: {ps['projects']:,} "
+            f"projects, of which {ps['multi_award_projects']:,} have more than one award "
+            f"({ps['awards_in_multi_award_projects']:,} awards)."
+        )
+    L += [
         (
-            f"- Successful extractions (NSF awards, start year 2015+): {s['awards'] - s['failed']:,} "
+            f"- Successful extractions ({U}s): {s['awards'] - s['failed']:,} "
             "(failed extractions are not counted)."
         ),
-        f"- Flagged as hazard research by the model: {s['hazard_research']:,}.",
+        f"- Flagged as hazard research by the model: {s['hazard_research']:,} {U}s.",
         (
             f"- Of those, located in at least one of the 50 states or DC: {s['located_us_state']:,} "
             f"({s['located_us_state'] / s['hazard_research']:.0%}); with at least one hazard that maps "
             f"to the NRI: {s['counted']:,}. Only these enter the comparison."
         ),
-        f"- State-award attributions (an award naming 2 states counts twice): {int(a['observed'].sum()):,}.",
+        (
+            f"- State-{U} attributions (a {U} naming 2 states counts twice): "
+            f"{int(a['observed'].sum()):,}."
+        ),
         (
             "- Risk: FEMA National Risk Index v1.20 (December 2025), Expected Annual Loss total "
             "(building + dollarized population + agriculture). The all-hazards baseline sums EAL over "
@@ -131,10 +172,11 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         "## Method",
         "",
         (
-            "For each state, expected awards = total awards x the state's share of national EAL. "
+            f"The counting unit is the {U}. "
+            f"For each state, expected {U}s = total {U}s x the state's share of national EAL. "
             "Gap score = ln((observed + 1) / (expected + 1)). Negative means less research than the "
             "state's share of loss implies. A state is flagged as a gap when its EAL is in the top "
-            "third of states, it is expected to have at least 3 awards, and observed awards are under "
+            f"third of states, it is expected to have at least 3 {U}s, and observed {U}s are under "
             "half of expected. Spatial clustering of the "
             "gap score uses the contiguous 48 states + DC (queen contiguity, row-standardized, 999 "
             "permutations); Alaska and Hawaii are excluded from spatial statistics only."
@@ -142,7 +184,7 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         "",
         "## All hazards: largest gaps",
         "",
-        "| State | EAL | EAL share | Awards | Expected | Gap score | Flagged |",
+        f"| State | EAL | EAL share | {U.capitalize()}s | Expected | Gap score | Flagged |",
         "|---|---|---|---|---|---|---|",
     ]
     for code, r in a.sort_values("gap").head(15).iterrows():
@@ -151,7 +193,7 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
             f"{int(r['observed'])} | {r['expected']:.1f} | {r['gap']:+.2f} | {'yes' if r['flag_gap'] else ''} |"
         )
     L += ["", "## All hazards: most over-represented", "",
-          "| State | EAL share | Awards | Expected | Gap score |", "|---|---|---|---|---|"]  # fmt: skip
+          f"| State | EAL share | {U.capitalize()}s | Expected | Gap score |", "|---|---|---|---|---|"]  # fmt: skip
     for code, r in a.sort_values("gap", ascending=False).head(10).iterrows():
         L.append(
             f"| {nri.loc[code, 'state']} | {r['eal_share']:.1%} | {int(r['observed'])} | "
@@ -166,7 +208,7 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         "## Sensitivity: full NRI composite EAL",
         "",
         (
-            "Same award counts, compared against EAL_VALT (all 18 NRI hazards). "
+            f"Same {U} counts, compared against EAL_VALT (all 18 NRI hazards). "
             f"Spearman rank correlation of state gap scores with the main baseline: {sv['rank_corr']:.3f}. "
             f"Moran's I = {sm['I']:.3f} (p = {sm['p_sim']:.3f}). Flagged gap states: "
             f"{', '.join(sflag[sflag].index) or 'none'} (main baseline: "
@@ -185,10 +227,10 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         "## Sensitivity: fractional counting",
         "",
         (
-            f"{s.get('counted_5plus_states', 0)} located awards name 5 or more states (often a "
+            f"{s.get('counted_5plus_states', 0)} located {U}s name 5 or more states (often a "
             'broad region such as "western US" expanded into states) and supply '
             f"{s.get('attributions_5plus_states', 0):,} of the {int(a['observed'].sum()):,} "
-            "state attributions. Here each award adds 1/k to each of its k states instead of 1. "
+            f"state attributions. Here each {U} adds 1/k to each of its k states instead of 1. "
             f"Spearman rank correlation of state gap scores with the main analysis: "
             f"{fr['rank_corr']:.3f}. Moran's I = {fm['I']:.3f} (p = {fm['p_sim']:.3f}). "
             f"LISA low-low: {fll}; high-high: {fhh}. Flagged gap states: "
@@ -196,10 +238,41 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         ),
     ]
 
+    pa = out.get("per_award")
+    if pa is not None:
+        pm, pflag = pa["moran"], flag_gaps(pa["table"])
+        L += [
+            "",
+            "## Sensitivity: counting awards instead of projects",
+            "",
+            (
+                "Every award counts, so a project with awards at three institutions counts three "
+                f"times. State-award attributions: {int(pa['table']['observed'].sum()):,}. Spearman "
+                f"rank correlation of state gap scores with the main analysis: {pa['rank_corr']:.3f}. "
+                f"Moran's I = {pm['I']:.3f} (p = {pm['p_sim']:.3f}). Flagged gap states: "
+                f"{', '.join(pflag[pflag].index) or 'none'}."
+            ),
+        ]
+    if ps and ps["sibling_projects_compared"]:
+        n = ps["sibling_projects_compared"]
+        L += [
+            "",
+            "## Extraction consistency across sibling awards",
+            "",
+            (
+                f"Sibling awards share an abstract, so the model should give them the same answer. "
+                f"Of {n:,} multi-award projects with two or more successful extractions, siblings "
+                f"disagree on is-hazard-research in {ps['sibling_disagree_is_hazard']:,} "
+                f"({ps['sibling_disagree_is_hazard'] / n:.1%}) and on the set of U.S. states in "
+                f"{ps['sibling_disagree_states']:,} ({ps['sibling_disagree_states'] / n:.1%}). "
+                "The main analysis uses the lowest award ID in each project."
+            ),
+        ]
+
     L += ["", "## By hazard", "",
-          ("Counts are awards whose hazard list includes that hazard. The model never assigned "
-          "`winter_storm` to a hazard-research award, so that row is empty."), "",
-          "| Hazard | Located awards | Flagged gap states (high EAL, < 50% of expected) |",
+          (f"Counts are {U}s whose hazard list includes that hazard. A hazard with no located "
+          f"{U}s has an empty row."), "",
+          f"| Hazard | Located {U}s | Flagged gap states (high EAL, < 50% of expected) |",
           "|---|---|---|"]  # fmt: skip
     for hz, e in R.items():
         if hz == "all":
@@ -212,14 +285,14 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         L.append(f"| {hz} | {e['total_awards']} | {names or 'none'} |")
 
     L += ["", "## Spatial clustering of the gap score", "",
-          (f"Hazards with fewer than {MIN_AWARDS_FOR_MORAN} located awards are skipped. "
+          (f"Hazards with fewer than {MIN_AWARDS_FOR_MORAN} located {U}s are skipped. "
           "p = 0.001 is the smallest value 999 permutations can give."), "",
           "| Hazard | n | Moran's I | E[I] | z (perm.) | p (perm.) | LISA clusters (p < 0.05) |",
           "|---|---|---|---|---|---|---|"]  # fmt: skip
     for hz, e in R.items():
         m = e["moran"]
         if m is None:
-            L.append(f"| {hz} | | skipped ({e['total_awards']} awards) | | | | |")
+            L.append(f"| {hz} | | skipped ({e['total_awards']} {U}s) | | | | |")
             continue
         loc = m["local"]
         sig = loc[loc["cluster"] != "ns"]
@@ -244,12 +317,12 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         "## Caveats",
         "",
         (
-            "- Award counts are not funding or effort, and NSF is not all hazard research (no "
+            f"- {U.capitalize()} counts are not funding or effort, and NSF is not all hazard research (no "
             "NOAA, USGS, DOE, DoD, or private work)."
         ),
         (
-            "- Most hazard-research awards name no place, so they are not counted anywhere. A state "
-            "with few located awards may still benefit from national-scope research."
+            f"- Most hazard-research {U}s name no place, so they are not counted anywhere. A state "
+            f"with few located {U}s may still benefit from national-scope research."
         ),
         (
             "- Location is where the abstract says the research is aimed, as read by the model, not "
@@ -274,10 +347,9 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
             "a gap here is a prompt for a closer look, not a finding about specific communities."
         ),
         (
-            "- The model's state tags are the weakest field. On the 100-award gold set, agreement "
-            "with LLM-written reference labels on U.S. state codes was low (see "
-            "`data/gold/gold_report_*_vs_*.md`): the model misses some named places and expands "
-            "broad regions into many states. The fractional-counting check above limits the "
+            "- The model's state tags are a weak field: it misses some named places and has "
+            "expanded broad regions into many states. See the gold-set agreement report for this "
+            "model and prompt for current numbers. The fractional-counting check above limits the "
             "second problem; the first adds noise this analysis cannot correct."
         ),
         "- The sector field is not used here (see the known military over-tagging problem).",
@@ -328,8 +400,13 @@ def plot_maps(out: dict, states_gdf, path: Path) -> None:
         )
     for ax in axes:
         ax.set_axis_off()
-    fig.text(0.01, 0.01, "Unvalidated model extractions (NSF awards 2015+). FEMA NRI v1.20. "
-             "Contiguous US shown; AK/HI in report tables.", fontsize=8)  # fmt: skip
+    unit = (
+        "projects (awards sharing an abstract count once)"
+        if out.get("unit") == "project"
+        else "awards"
+    )
+    fig.text(0.01, 0.01, f"Model extractions, not human-validated (NSF awards 2015+, counted as {unit}). "
+             "FEMA NRI v1.20. Contiguous US shown; AK/HI in report tables.", fontsize=8)  # fmt: skip
     fig.tight_layout()
     fig.savefig(path, dpi=130, bbox_inches="tight")
     plt.close(fig)
@@ -340,13 +417,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--preds", type=Path, default=DEFAULT_PREDS)
     ap.add_argument("--nri", type=Path, default=NRI_STATES_CSV)
     ap.add_argument("--states", type=Path, default=STATES_SHP)
+    ap.add_argument("--awards", type=Path, default=AWARDS_PATH,
+                    help="award records, used to group awards with identical abstracts")  # fmt: skip
+    ap.add_argument("--count-awards", action="store_true",
+                    help="count every award instead of distinct projects (old behavior)")  # fmt: skip
     args = ap.parse_args(argv)
 
     rows = read_jsonl(args.preds)
     model, pv = rows[0]["model"], rows[0]["prompt_version"]
     nri = load_nri_states(args.nri)
     states_gdf = load_states_gdf(args.states)
-    out = analyze(rows, nri, states_gdf)
+    key_of = None if args.count_awards else project_groups(load_awards(args.awards, min_year=0))
+    out = analyze(rows, nri, states_gdf, key_of=key_of)
 
     tag = f"{model.replace(':', '_')}_{pv}"
     csv_path = PROJECT_ROOT / "data" / "processed" / f"gap_state_{tag}.csv"
@@ -357,7 +439,12 @@ def main(argv: list[str] | None = None) -> None:
     png = RESULTS_DIR / f"gap_state_{tag}.png"
     plot_maps(out, states_gdf, png)
     ids_path = PROJECT_ROOT / "data" / "processed" / f"gap_state_award_ids_{tag}.json"
-    ids_path.write_text(json.dumps(out["stats"]["award_ids_by_state"]), encoding="utf-8")
+    payload = {"unit": out["unit"], "by_state": out["stats"]["award_ids_by_state"]}
+    if out["unit"] == "project":
+        payload["project_award_ids"] = {
+            r_id: ids for r_id, ids in out["stats"].get("project_award_ids", {}).items()
+        }
+    ids_path.write_text(json.dumps(payload), encoding="utf-8")
     print(f"Wrote {csv_path}\nWrote {md}\nWrote {png}\nWrote {ids_path}")
 
 

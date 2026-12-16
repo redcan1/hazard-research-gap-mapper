@@ -95,3 +95,46 @@ def test_fractional_counts_split_multi_state_awards():
     assert counts.loc["TX", "w_all"] == pytest.approx(1.2)
     assert counts["w_all"].sum() == pytest.approx(2.0)
     assert stats["counted_5plus_states"] == 1 and stats["attributions_5plus_states"] == 5
+
+
+def test_project_key_groups_identical_abstracts():
+    from hazard_gap.corpus import project_groups, project_members
+
+    awards = [
+        {"id": "2", "abstractText": "2000002\r\nStudy  of floods."},
+        {"id": "1", "abstractText": "study of FLOODS."},
+        {"id": "3", "abstractText": "Study of fires."},
+        {"id": "4", "abstractText": ""},
+        {"id": "5", "abstractText": "  "},
+    ]
+    key_of = project_groups(awards)
+    assert key_of["1"] == key_of["2"] != key_of["3"]
+    assert key_of["4"] != key_of["5"]  # empty abstracts are not grouped together
+    assert sorted(project_members(key_of).values()) == [["1", "2"], ["3"], ["4"], ["5"]]
+
+
+def test_collapse_to_projects_counts_each_project_once():
+    rows = [
+        row(10, ["TX"], failed=True),  # failed sibling: skipped as representative
+        row(11, ["TX"]),
+        row(12, ["TX", "LA"]),  # sibling disagrees on states
+        row(20, ["CA"]),
+        row(21, ["CA"], hazard=False),  # sibling disagrees on is-hazard
+        row(30, ["OR"]),
+        row(40, [], failed=True),  # all-failed project kept, still counts as failed
+    ]
+    key_of = {"10": "a", "11": "a", "12": "a", "20": "b", "21": "b", "30": "c", "40": "d"}
+    proj, stats = coverage.collapse_to_projects(rows, key_of)
+    assert [r["id"] for r in proj] == ["11", "20", "30", "40"]
+    assert proj[0]["project_award_ids"] == ["10", "11", "12"]
+    assert stats == {**stats, "awards": 7, "projects": 4, "multi_award_projects": 2,
+                     "awards_in_multi_award_projects": 5, "sibling_projects_compared": 2,
+                     "sibling_disagree_is_hazard": 1, "sibling_disagree_states": 1}  # fmt: skip
+
+    counts, cstats = coverage.state_coverage(proj)
+    assert counts.loc["TX", "n_all"] == 1 and counts.loc["LA", "n_all"] == 0
+    assert counts.loc["CA", "n_all"] == 1
+    assert cstats["failed"] == 1
+    assert cstats["project_award_ids"]["11"] == ["10", "11", "12"]
+    award_counts, _ = coverage.state_coverage(rows)
+    assert award_counts.loc["TX", "n_all"] == 2  # per-award counting double-counts the project

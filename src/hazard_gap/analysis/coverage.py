@@ -4,8 +4,9 @@ An award counts toward a state when the model flagged it as hazard research and 
 state's code in geographic_focus. Awards naming several states count once for each (so state
 counts sum to more than the number of awards). Awards with no U.S. state are not counted.
 
-This is award count, not funding or effort, and the location is where the abstract says the
-research is aimed (not the PI's institution).
+This is a count of awards (or of projects, after ``collapse_to_projects``), not funding or
+effort, and the location is where the abstract says the research is aimed (not the PI's
+institution).
 """
 
 from __future__ import annotations
@@ -24,6 +25,45 @@ def award_states(extraction: dict) -> set[str]:
         for c in g.get("us_state_codes") or []
     }
     return codes & set(STATES_50_DC)
+
+
+def collapse_to_projects(rows: Iterable[dict], key_of: dict[str, str]) -> tuple[list[dict], dict]:
+    """Keep one extraction row per project (awards sharing an identical abstract).
+
+    The representative is the lowest award ID with a successful extraction (the lowest ID
+    overall if every extraction failed). It gains ``project_award_ids`` listing all awards in
+    the project that have extraction rows. Awards missing from ``key_of`` are their own project.
+
+    Sibling awards differ only in title (usually not even that), so stats also report how often
+    the model gave siblings different answers: a free consistency check on the extraction.
+    """
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        groups.setdefault(key_of.get(str(r["id"]), f"id:{r['id']}"), []).append(r)
+    out = []
+    stats = {"awards": 0, "projects": len(groups), "multi_award_projects": 0,
+             "awards_in_multi_award_projects": 0, "sibling_projects_compared": 0,
+             "sibling_disagree_is_hazard": 0, "sibling_disagree_states": 0}  # fmt: skip
+    for members in groups.values():
+        members = sorted(members, key=lambda r: str(r["id"]))
+        stats["awards"] += len(members)
+        ok = [r for r in members if r.get("extraction")]
+        rep = dict(ok[0] if ok else members[0])
+        rep["project_award_ids"] = [str(r["id"]) for r in members]
+        out.append(rep)
+        if len(members) > 1:
+            stats["multi_award_projects"] += 1
+            stats["awards_in_multi_award_projects"] += len(members)
+            if len(ok) > 1:
+                first = ok[0]["extraction"]
+                stats["sibling_projects_compared"] += 1
+                if any(bool(r["extraction"].get("is_hazard_research"))
+                       != bool(first.get("is_hazard_research")) for r in ok[1:]):  # fmt: skip
+                    stats["sibling_disagree_is_hazard"] += 1
+                if any(award_states(r["extraction"]) != award_states(first) for r in ok[1:]):
+                    stats["sibling_disagree_states"] += 1
+    out.sort(key=lambda r: str(r["id"]))
+    return out, stats
 
 
 def state_coverage(rows: Iterable[dict]) -> tuple[pd.DataFrame, dict]:
@@ -58,6 +98,8 @@ def state_coverage(rows: Iterable[dict]) -> tuple[pd.DataFrame, dict]:
         if not hazards:
             continue
         stats["counted"] += 1
+        if "project_award_ids" in r:
+            stats.setdefault("project_award_ids", {})[str(r["id"])] = r["project_award_ids"]
         if len(states) >= 5:
             stats["counted_5plus_states"] = stats.get("counted_5plus_states", 0) + 1
             stats["attributions_5plus_states"] = stats.get("attributions_5plus_states", 0) + len(

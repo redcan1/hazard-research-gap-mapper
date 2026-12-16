@@ -9,7 +9,7 @@
 - [x] 3. Gold set: 100 gold items labeled by Claude (LLM reference labels, user's decision); 1 human label. Dev set (50) also labeled by Claude, for prompt tuning.
 - [ ] 4. Agent: geocoding tool, related-abstract search tool (BM25, `hazard_gap.agent.search`), and audit log built; agent loop not built
 - [ ] 5. RAG: embeddings + Chroma/FAISS, cited answers
-- [ ] 6. Gap analysis: state level built and run on unvalidated v3 extractions (`docs/results/gap_state_qwen2.5_7b_v3.md`); re-run after validation / prompt fixes
+- [ ] 6. Gap analysis: state level built; counts distinct projects (awards sharing an abstract count once) with per-award counting as a sensitivity check. Run on v3 (`docs/results/gap_state_qwen2.5_7b_v3.md`); re-run on v4 when the full extraction finishes
 - [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); no human-verified accuracy yet
 - [ ] 8. Display: Streamlit app (or Nerd Map layer)
 - [ ] 9. Write-up: methods, limitations, results
