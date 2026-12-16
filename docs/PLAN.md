@@ -4,10 +4,10 @@
 
 - [ ] 0. Environment: Python 3.11+ installed, venv, dependencies install cleanly
 - [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download run: 14,874 unique awards
-- [ ] 1b. Check SBIR.gov API health; add if working
+- [ ] 1b. SBIR.gov checked 2026-12-15: API returns 403 on all endpoints; bulk CSV (368 MB, with abstracts) works. Downloader not built
 - [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures). Prompt v4 written and run on dev (50) + gold (100) only; full v4 run not started
 - [x] 3. Gold set: 100 gold items labeled by Claude (LLM reference labels, user's decision); 1 human label. Dev set (50) also labeled by Claude, for prompt tuning.
-- [ ] 4. Agent: geocoding tool, related-abstract search tool, audit log
+- [ ] 4. Agent: geocoding tool + audit log built (`hazard_gap.agent.geocode`, `agent.audit`); related-abstract search tool and agent loop not built
 - [ ] 5. RAG: embeddings + Chroma/FAISS, cited answers
 - [ ] 6. Gap analysis: state level built and run on unvalidated v3 extractions (`docs/results/gap_state_qwen2.5_7b_v3.md`); re-run after validation / prompt fixes
 - [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); no human-verified accuracy yet
