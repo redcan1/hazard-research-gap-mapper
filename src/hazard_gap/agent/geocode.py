@@ -78,8 +78,11 @@ def normalize(query: str) -> str:
     return re.sub(r"\s+", " ", query).strip().lower()
 
 
+LANGUAGE = "en"  # result names in English where OSM has them (else the local name)
+
+
 def cache_key(query: str, limit: int) -> str:
-    return hashlib.sha1(f"{normalize(query)}|{limit}".encode()).hexdigest()
+    return hashlib.sha1(f"{normalize(query)}|{limit}|{LANGUAGE}".encode()).hexdigest()
 
 
 def us_state_code(item: dict[str, Any]) -> str | None:
@@ -146,7 +149,13 @@ class Geocoder:
         self._wait_turn()
         resp = self.session.get(
             NOMINATIM_URL,
-            params={"q": query, "format": "jsonv2", "addressdetails": 1, "limit": limit},
+            params={
+                "q": query,
+                "format": "jsonv2",
+                "addressdetails": 1,
+                "limit": limit,
+                "accept-language": LANGUAGE,
+            },
             headers={"User-Agent": USER_AGENT},
             timeout=self.timeout,
         )
