@@ -9,20 +9,25 @@ An AI tool that reads research award abstracts about natural hazards, maps where
 3. **Agentic workflow**: geocode named places; search related abstracts when hazard/place is ambiguous.
 4. **RAG search** over a vector store, answering questions with citations to specific awards.
 5. **Gap analysis** against FEMA's National Risk Index, including spatial clustering (Moran's I).
-6. **Validation** on 100 hand-labeled abstracts (accuracy for hazard, sector, location).
+6. **Validation** on a 100-abstract held-out set (hazard, sector, research type, location; reference labels currently written by Claude, see Status).
 7. **Display** in a Streamlit app (or a layer in The Nerd Map).
 
 See [docs/PLAN.md](docs/PLAN.md) for milestones and [CLAUDE.md](CLAUDE.md) for contributor/AI-session guidelines.
 
 ## Status
 
-Scaffolding only. No results yet.
+Collection, extraction, validation against reference labels, the geocoding cross-check, and the state-level gap analysis are built; RAG search, the agent loop, and the display are not. Validation labels were written by Claude, not a human, so reported scores are agreement between two LLMs, not accuracy. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
 
 ## Setup
 
+Python 3.12. `requirements.lock.txt` pins the exact versions the results were produced with.
+
 ```powershell
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-copy .env.example .env   # then add your keys
+pip install -r requirements.lock.txt
+pip install -e . --no-deps
+copy .env.example .env   # optional: OLLAMA_HOST if Ollama isn't on localhost
 ```
+
+Extraction needs [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b`. Methods, caveats, and how to reproduce each step: [docs/METHODS.md](docs/METHODS.md).

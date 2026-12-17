@@ -2,7 +2,7 @@
 
 ## Milestones
 
-- [ ] 0. Environment: Python 3.11+ installed, venv, dependencies install cleanly
+- [x] 0. Environment: Python 3.12 venv; exact versions pinned in `requirements.lock.txt` (verified 2026-12-17: installs into a fresh venv, `pip check` clean, tests pass)
 - [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download run: 14,874 unique awards
 - [ ] 1b. SBIR.gov checked 2026-12-15: API returns 403 on all endpoints; bulk CSV (368 MB, with abstracts) works. Downloader not built
 - [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures). Prompt v4 written and run on dev (50) + gold (100) only; full v4 run in progress (restarted 2026-12-16 with identical-input reuse: awards whose title + abstract match an already-extracted award copy its result, marked `copied_from`)
@@ -12,7 +12,7 @@
 - [ ] 6. Gap analysis: state level built; counts distinct projects (awards sharing an abstract count once) with per-award counting as a sensitivity check. Run on v3 (`docs/results/gap_state_qwen2.5_7b_v3.md`); geocoder-corrected states added as a sensitivity check; re-run on v4 with `python -m hazard_gap.finish` when the full extraction finishes
 - [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); no human-verified accuracy yet
 - [ ] 8. Display: Streamlit app (or Nerd Map layer)
-- [ ] 9. Write-up: methods, limitations, results
+- [ ] 9. Write-up: methods and limitations drafted in `docs/METHODS.md` (2026-12-17); results write-up waits for the v4 run
 
 ## Key design decisions (fill in as made)
 

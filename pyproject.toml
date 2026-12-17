@@ -7,23 +7,26 @@ name = "hazard-gap"
 version = "0.1.0"
 description = "Maps natural-hazard research awards against hazard risk to find research gaps."
 requires-python = ">=3.11"
+# Direct imports only, with ranges that admit the tested versions. Exact versions of everything
+# (including transitive packages) are in requirements.lock.txt; install from that to reproduce
+# results. Add RAG/vector-store packages when that milestone is built.
 dependencies = [
-  "requests",
-  "pandas",
-  "pydantic>=2",
-  "python-dotenv",
-  "chromadb",
-  "geopandas",
-  "libpysal",
-  "esda",
-  "scipy",
-  "matplotlib",
-  "streamlit",
-  "folium",
+  "requests>=2.34,<3",
+  "numpy>=2.5,<3",
+  "pandas>=3.1,<4",
+  "pydantic>=2.14,<3",
+  "geopandas>=1.2,<2",
+  "shapely>=2.2,<3",
+  "pyogrio>=0.13,<1",
+  "libpysal>=4.15,<5",
+  "esda>=2.10,<3",
+  "scipy>=1.18,<2",
+  "matplotlib>=3.11,<4",
+  "streamlit>=1.68,<2",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+dev = ["pytest>=9.2,<10", "ruff==0.17.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
