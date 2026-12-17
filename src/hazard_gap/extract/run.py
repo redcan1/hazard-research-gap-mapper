@@ -9,6 +9,11 @@ CLI:
   python -m hazard_gap.extract.run --max-minutes 120    # one increment; re-run to resume
   python -m hazard_gap.extract.run --limit 500          # next 500 unfinished awards
   python -m hazard_gap.extract.run --status             # progress only
+
+Identical inputs: NSF gives each institution in a collaborative project its own award with the
+same title and abstract. By default an award whose title + abstract exactly match an award
+already extracted (same model and prompt) reuses that result instead of calling the model again;
+the record gets ``copied_from: <source award id>``. ``--no-reuse`` extracts every award.
 """
 
 from __future__ import annotations
@@ -133,6 +138,26 @@ def extract_one(backend: Backend, award: dict, cache_dir: Path, retries: int = 1
     return rec
 
 
+def copy_record(award: dict, source: dict, cache_dir: Path) -> dict:
+    """Cache record for ``award`` reusing the extraction of an award with identical input."""
+    rec = {
+        "id": award["id"],
+        "model": source["model"],
+        "prompt_version": source["prompt_version"],
+        "input_hash": input_hash(award),
+        "extraction": source["extraction"],
+        "error": None,
+        "raw": None,
+        "copied_from": source.get("copied_from") or source["id"],
+        "seconds": 0.0,
+        "extracted_at": datetime.now(UTC).isoformat(),
+    }
+    (cache_dir / f"{award['id']}.json").write_text(
+        json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    return rec
+
+
 def cache_dir_for(model: str, cache_root: Path = CACHE_ROOT) -> Path:
     return cache_root / slug(model) / PROMPT_VERSION
 
@@ -158,6 +183,7 @@ def run(
     max_minutes: float | None = None,
     max_consecutive_failures: int = 10,
     retry_failed: bool = False,
+    reuse_identical: bool = True,
 ) -> dict[str, int | str]:
     """Extract all awards, or stop early after ``max_new`` model calls / ``max_minutes``.
 
@@ -165,6 +191,8 @@ def run(
     skipped (they would fail identically) unless ``retry_failed``; request errors are always
     retried. The output JSONL holds every successful award so far, usable after each increment.
     Stops early if ``max_consecutive_failures`` awards fail in a row (e.g. Ollama is down).
+    With ``reuse_identical``, an award whose input exactly matches an already-extracted award
+    reuses that extraction (see module docstring) instead of calling the model.
     """
     awards = list(awards)
     cache_dir = cache_dir_for(backend.model, cache_root)
@@ -173,12 +201,21 @@ def run(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     deadline = time.perf_counter() + max_minutes * 60 if max_minutes else None
-    ok = failed = new = pending = streak = known = 0
+    ok = failed = new = pending = streak = known = copied = 0
     aborted = False
     t0 = time.perf_counter()
+    by_input: dict[str, dict] = {}  # input hash -> a successful record with that input
+    if reuse_identical:
+        for award in awards:
+            cached = load_cached(award, cache_dir)
+            if cached is not None:
+                by_input.setdefault(cached["input_hash"], cached)
     with out_path.open("w", encoding="utf-8") as out:
         for award in awards:
             rec = load_cached(award, cache_dir)
+            if rec is None and reuse_identical and input_hash(award) in by_input:
+                rec = copy_record(award, by_input[input_hash(award)], cache_dir)
+                copied += 1
             if rec is None and not retry_failed and is_known_failure(award, cache_dir):
                 known += 1
                 continue
@@ -191,6 +228,8 @@ def run(
                     continue
                 rec = extract_one(backend, award, cache_dir)
                 new += 1
+                if reuse_identical and rec["extraction"] is not None:
+                    by_input.setdefault(rec["input_hash"], rec)
                 streak = 0 if rec["extraction"] is not None else streak + 1
                 if streak >= max_consecutive_failures:
                     log.error("%d awards failed in a row; stopping. Last error: %s", streak, rec["error"])
@@ -206,6 +245,7 @@ def run(
         "ok": ok,
         "failed": failed,
         "new_this_run": new,
+        "copied_identical_input": copied,
         "known_failures": known,
         "remaining": pending + failed,
         "aborted": aborted,
@@ -225,6 +265,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--retry-failed", action="store_true", help="retry awards whose output was unparseable"
     )
+    ap.add_argument(
+        "--no-reuse", action="store_true",
+        help="extract every award, even if another award has the identical title + abstract",
+    )  # fmt: skip
     args = ap.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
@@ -247,6 +291,7 @@ def main(argv: list[str] | None = None) -> None:
         OllamaBackend(model=args.model), awards, max_new=args.limit,
         max_minutes=args.max_minutes,
         retry_failed=args.retry_failed,
+        reuse_identical=not args.no_reuse,
     )
     log.info("Done: %s", summary)
 

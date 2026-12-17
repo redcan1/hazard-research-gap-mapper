@@ -85,7 +85,8 @@ def test_cache_and_retry(tmp_path):
 def test_increments_resume(tmp_path):
     awards = [award(str(i)) for i in range(5)]
     backend = FakeBackend([GOOD] * 5)
-    kw = {"cache_root": tmp_path / "c", "out_dir": tmp_path / "o"}
+    # Identical test awards; turn off reuse so this tests increments, not copying.
+    kw = {"cache_root": tmp_path / "c", "out_dir": tmp_path / "o", "reuse_identical": False}
 
     s1 = runmod.run(backend, awards, max_new=2, **kw)
     assert (s1["new_this_run"], s1["ok"], s1["remaining"]) == (2, 2, 3)
@@ -182,3 +183,28 @@ def test_repeated_list_items_deduped():
         hazard_types=["earthquake"], infrastructure_sectors=["buildings"] * 4,
     )  # fmt: skip
     assert e.infrastructure_sectors == ["buildings"]
+
+
+def test_identical_inputs_reuse_one_extraction(tmp_path):
+    other = {**award("3"), "abstractText": "flood levee"}
+    awards = [award("1"), award("2"), other]  # 1 and 2: identical title + abstract
+    backend = FakeBackend([GOOD, GOOD])
+    s = runmod.run(backend, awards, cache_root=tmp_path / "c", out_dir=tmp_path / "o")
+    assert backend.calls == 2 and s["copied_identical_input"] == 1 and s["ok"] == 3
+    rows = [json.loads(x) for x in (tmp_path / "o").glob("*.jsonl").__next__().read_text().splitlines()]
+    copy = next(r for r in rows if r["id"] == "2")
+    assert copy["copied_from"] == "1" and copy["extraction"] == rows[0]["extraction"]
+
+    # A resumed run reuses an earlier run's cache, and copies chain to the original source.
+    s = runmod.run(FakeBackend([]), [award("4")] + awards, cache_root=tmp_path / "c",
+                   out_dir=tmp_path / "o")  # fmt: skip
+    assert s["copied_identical_input"] == 1
+    rec4 = json.loads((tmp_path / "c" / "fake_1b" / runmod.PROMPT_VERSION / "4.json").read_text())
+    assert rec4["copied_from"] == "1"
+
+
+def test_no_reuse_extracts_every_award(tmp_path):
+    backend = FakeBackend([GOOD, GOOD])
+    s = runmod.run(backend, [award("1"), award("2")], cache_root=tmp_path / "c",
+                   out_dir=tmp_path / "o", reuse_identical=False)  # fmt: skip
+    assert backend.calls == 2 and s["copied_identical_input"] == 0

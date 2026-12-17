@@ -5,7 +5,7 @@
 - [ ] 0. Environment: Python 3.11+ installed, venv, dependencies install cleanly
 - [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download run: 14,874 unique awards
 - [ ] 1b. SBIR.gov checked 2026-12-15: API returns 403 on all endpoints; bulk CSV (368 MB, with abstracts) works. Downloader not built
-- [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures). Prompt v4 written and run on dev (50) + gold (100) only; full v4 run not started
+- [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures). Prompt v4 written and run on dev (50) + gold (100) only; full v4 run in progress (restarted 2026-12-16 with identical-input reuse: awards whose title + abstract match an already-extracted award copy its result, marked `copied_from`)
 - [x] 3. Gold set: 100 gold items labeled by Claude (LLM reference labels, user's decision); 1 human label. Dev set (50) also labeled by Claude, for prompt tuning.
 - [ ] 4. Agent: geocoding tool, related-abstract search tool (BM25, `hazard_gap.agent.search`), audit log, and a deterministic geocoding cross-check of state tags (`hazard_gap.agent.geocheck`) built; LLM agent loop not built
 - [ ] 5. RAG: embeddings + Chroma/FAISS, cited answers

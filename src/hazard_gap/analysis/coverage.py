@@ -54,13 +54,16 @@ def collapse_to_projects(rows: Iterable[dict], key_of: dict[str, str]) -> tuple[
         if len(members) > 1:
             stats["multi_award_projects"] += 1
             stats["awards_in_multi_award_projects"] += len(members)
-            if len(ok) > 1:
-                first = ok[0]["extraction"]
+            # Compare only independent extractions: a record copied from an identical-input
+            # sibling ("copied_from") agrees with it by construction.
+            indep = [r for r in ok if not r.get("copied_from")]
+            if len(indep) > 1:
+                first = indep[0]["extraction"]
                 stats["sibling_projects_compared"] += 1
                 if any(bool(r["extraction"].get("is_hazard_research"))
-                       != bool(first.get("is_hazard_research")) for r in ok[1:]):  # fmt: skip
+                       != bool(first.get("is_hazard_research")) for r in indep[1:]):  # fmt: skip
                     stats["sibling_disagree_is_hazard"] += 1
-                if any(award_states(r["extraction"]) != award_states(first) for r in ok[1:]):
+                if any(award_states(r["extraction"]) != award_states(first) for r in indep[1:]):
                     stats["sibling_disagree_states"] += 1
     out.sort(key=lambda r: str(r["id"]))
     return out, stats
