@@ -208,3 +208,11 @@ def test_no_reuse_extracts_every_award(tmp_path):
     s = runmod.run(backend, [award("1"), award("2")], cache_root=tmp_path / "c",
                    out_dir=tmp_path / "o", reuse_identical=False)  # fmt: skip
     assert backend.calls == 2 and s["copied_identical_input"] == 0
+
+
+def test_out_tag_names_a_separate_output_file(tmp_path):
+    backend = FakeBackend([GOOD])
+    s = runmod.run(backend, [award("sbir-abc123")], cache_root=tmp_path / "c",
+                   out_dir=tmp_path / "o", out_tag="sbir")  # fmt: skip
+    assert s["output"].endswith(f"extractions_sbir_{runmod.slug(backend.model)}_{runmod.PROMPT_VERSION}.jsonl")
+    assert any((tmp_path / "c").rglob("sbir-abc123.json"))

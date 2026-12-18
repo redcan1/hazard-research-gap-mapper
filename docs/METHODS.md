@@ -2,7 +2,7 @@
 
 How the Hazard Research Gap Mapper turns NSF award abstracts into a state-level map of research gaps, and how far the output can be trusted. Results live in [`docs/results/`](results/) and the agreement reports in `data/gold/`. This document describes the procedure, not the findings.
 
-Status (2026-12-17): every stage below is built and has run on prompt v3. The full prompt v4 extraction is still running; v4 results replace the v3 ones when it finishes (`python -m hazard_gap.finish`). Not built yet: the LLM agent loop (milestone 4) and an SBIR data source (milestone 1b).
+Status (2026-12-17): every stage below is built and has run on prompt v3. The full prompt v4 extraction is still running; v4 results replace the v3 ones when it finishes (`python -m hazard_gap.finish`). Not built yet: the LLM agent loop (milestone 4) and SBIR extraction and analysis (milestone 1b; the downloader is built).
 
 ## 1. Corpus
 
@@ -23,7 +23,18 @@ Status (2026-12-17): every stage below is built and has run on prompt v3. The fu
 - Keyword search is relevance-ranked and matches passing mentions. Many hits are not hazard research, so the extraction step has to judge that (§2).
 - The keywords decide which hazards are covered at all. Hail, lightning, strong wind and avalanche were not searched.
 - "Earthquake" alone returned about 7,400 of the raw hits, so the corpus skews toward seismic work.
-- NSF funds mostly basic and university research. It is not all U.S. hazard research: mission agencies (NOAA, USGS, DoD, DOE, FEMA) and private work are missing. SBIR.gov would add some DoD-funded work, but its API returns HTTP 403 on every endpoint (checked 2026-12-15). A bulk CSV works and has not been ingested yet (see `DATA_SOURCES.md`).
+- NSF funds mostly basic and university research. It is not all U.S. hazard research: mission agencies (NOAA, USGS, DoD, DOE, FEMA) and private work are missing.
+
+**SBIR/STTR awards** (`hazard_gap.collect.sbir`; ingested, not yet in the analysis). These add small-business work funded by DoD, DOE, USDA, NASA, NOAA and others. The SBIR.gov API returns HTTP 403, so the source is the bulk CSV (see `DATA_SOURCES.md`).
+- **Filter.** Award year 2015 or later, a non-empty abstract, and at least one of the same 16 keywords in the title or abstract. Keywords are matched locally, case-insensitively, at a word start, so recall differs from NSF's server-side search.
+- **Personal data.** Contact and PI names, phones and emails, and company street addresses are never read.
+- **IDs.** The CSV has no award ID, so `id` is `sbir-` plus a hash of agency, tracking number, contract, phase, year and title.
+- **Overlap with NSF.** NSF's own SBIR awards appear in both sources, so a record is dropped when its abstract or its title (with the phase kept) matches an NSF corpus award.
+- **Result.** 207,731 rows → 56,443 from 2015 on → 467 with a keyword → **402** after dropping 65 NSF duplicates. Of the 402: DoD 109 (Air Force 58, Navy 24), DOE 88, USDA 67, NASA 41, Commerce 33, HHS 23, NSF 15, DHS 13, EPA 8, DOT 5.
+- **Caveats.**
+  - The bulk file has almost nothing after 2023.
+  - Many keyword hits are passing mentions (e.g. drought-tolerant crops, a VR collaboration tool built for a hurricane-related solicitation). Extraction decides what counts as hazard research, as for NSF.
+  - SBIR abstracts rarely name a study location. The company's state is not used as one.
 
 ## 2. Structured extraction
 
@@ -262,7 +273,7 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 |---|---|
 | Install | `pip install -r requirements.lock.txt`, then `pip install -e . --no-deps` (Python 3.12; exact versions in the lock file) |
 | Ollama | Install Ollama and `ollama pull qwen2.5:7b`. Check the digest against §2 |
-| Collect | `python -m hazard_gap.collect.nsf` |
+| Collect | `python -m hazard_gap.collect.nsf`; SBIR: `python -m hazard_gap.collect.sbir` |
 | Extract | `python -m hazard_gap.extract.run` (resumable; about 9 s per new extraction on a GTX 1660 Super) |
 | Validate, geocheck, gap, compare | `python -m hazard_gap.finish` |
 | Vector index | `python -m hazard_gap.rag.store --extractions data/processed/extractions_<model>_<pv>.jsonl --rebuild` (about 20 min on CPU) |

@@ -9,6 +9,7 @@ CLI:
   python -m hazard_gap.extract.run --max-minutes 120    # one increment; re-run to resume
   python -m hazard_gap.extract.run --limit 500          # next 500 unfinished awards
   python -m hazard_gap.extract.run --status             # progress only
+  python -m hazard_gap.extract.run --awards data/processed/sbir_awards.jsonl --out-tag sbir
 
 Identical inputs: NSF gives each institution in a collaborative project its own award with the
 same title and abstract. By default an award whose title + abstract exactly match an award
@@ -184,6 +185,7 @@ def run(
     max_consecutive_failures: int = 10,
     retry_failed: bool = False,
     reuse_identical: bool = True,
+    out_tag: str = "",
 ) -> dict[str, int | str]:
     """Extract all awards, or stop early after ``max_new`` model calls / ``max_minutes``.
 
@@ -193,11 +195,14 @@ def run(
     Stops early if ``max_consecutive_failures`` awards fail in a row (e.g. Ollama is down).
     With ``reuse_identical``, an award whose input exactly matches an already-extracted award
     reuses that extraction (see module docstring) instead of calling the model.
+    ``out_tag`` names a separate output file (``extractions_<tag>_<model>_<pv>.jsonl``) for
+    another award set, e.g. SBIR, so it does not overwrite the NSF output.
     """
     awards = list(awards)
     cache_dir = cache_dir_for(backend.model, cache_root)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"extractions_{slug(backend.model)}_{PROMPT_VERSION}.jsonl"
+    prefix = f"{slug(out_tag)}_" if out_tag else ""
+    out_path = out_dir / f"extractions_{prefix}{slug(backend.model)}_{PROMPT_VERSION}.jsonl"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     deadline = time.perf_counter() + max_minutes * 60 if max_minutes else None
@@ -257,6 +262,10 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--model", default="qwen2.5:7b", help="Ollama model tag")
     ap.add_argument("--min-year", type=int, default=2015)
+    ap.add_argument("--awards", type=Path, default=AWARDS_PATH,
+                    help="awards JSONL (default: NSF); e.g. data/processed/sbir_awards.jsonl")
+    ap.add_argument("--out-tag", default="",
+                    help="output file tag, e.g. sbir -> extractions_sbir_<model>_<pv>.jsonl")
     ap.add_argument("--sample", type=int, help="random sample size (seeded)")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--limit", type=int, help="stop after this many new (uncached) awards")
@@ -274,7 +283,7 @@ def main(argv: list[str] | None = None) -> None:
         level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
     )
 
-    awards = load_awards(min_year=args.min_year)
+    awards = load_awards(args.awards, min_year=args.min_year)
     if args.sample:
         awards = random.Random(args.seed).sample(awards, min(args.sample, len(awards)))
     else:
@@ -292,6 +301,7 @@ def main(argv: list[str] | None = None) -> None:
         max_minutes=args.max_minutes,
         retry_failed=args.retry_failed,
         reuse_identical=not args.no_reuse,
+        out_tag=args.out_tag,
     )
     log.info("Done: %s", summary)
 
