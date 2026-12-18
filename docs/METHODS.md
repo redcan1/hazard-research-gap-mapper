@@ -2,7 +2,7 @@
 
 How the Hazard Research Gap Mapper turns NSF award abstracts into a state-level map of research gaps, and how far the output can be trusted. Results live in [`docs/results/`](results/) and the agreement reports in `data/gold/`. This document describes the procedure, not the findings.
 
-Status (2026-12-17): every stage below is built and has run on prompt v3. The full prompt v4 extraction is still running; v4 results replace the v3 ones when it finishes (`python -m hazard_gap.finish`). Not built yet: the RAG search (milestone 5), the LLM agent loop (milestone 4) and an SBIR data source (milestone 1b).
+Status (2026-12-17): every stage below is built and has run on prompt v3. The full prompt v4 extraction is still running; v4 results replace the v3 ones when it finishes (`python -m hazard_gap.finish`). Not built yet: the LLM agent loop (milestone 4) and an SBIR data source (milestone 1b).
 
 ## 1. Corpus
 
@@ -192,7 +192,60 @@ The report gives, for each check that reruns the gap, the Spearman rank correlat
 
 `analysis/compare.py` puts two extraction runs side by side, for example v3 and v4. It compares extraction totals, agreement with the gold labels, gap results and per-state changes. `python -m hazard_gap.finish` runs the whole post-extraction sequence. It refuses to run on an incomplete extraction unless `--allow-partial` is given.
 
-## 6. Limitations
+## 6. Question answering with citations (RAG)
+
+Code: `hazard_gap.rag`. The aim is to answer questions such as "What research covers wildfire threats to the power grid in the Southwest?" from the abstracts themselves, with every claim tied to an award ID.
+
+### 6.1 Index (`rag/store.py`)
+
+- **Store.** Chroma 1.5.9 (persistent, `data/vectorstore/chroma/`), cosine distance.
+- **Documents.** One entry per project (§1), keyed by its lowest award ID, with every award ID of the project stored, so citing any of a collaborative project's awards counts as citing that project.
+- **Text.** Title + abstract, with NSF's closing boilerplate sentence ("This award reflects NSF's statutory mission …") removed. It appears in nearly every abstract and says nothing about the topic.
+- **Chunking.** The embedding model reads at most 256 tokens, so the text is split into 140-word windows overlapping by 30 words. Each chunk starts with the title.
+- **Embeddings.** all-MiniLM-L6-v2 (384 dimensions) through Chroma's bundled ONNX runtime, on the CPU, so indexing doesn't compete with Ollama for the GPU. Embeddings are computed by the project's code and passed to Chroma, behind a small `Embedder` interface. The collection records the embedder's name and refuses queries or additions made with a different one.
+- **Optional filter metadata.** With `--extractions`, each chunk also carries the extraction's is-hazard-research flag, hazard types and U.S. states, so a question can be restricted (for example, to AZ/NM/NV/UT for "the Southwest"). These tags are **unvalidated LLM output** (§4): a filter can drop relevant projects the model mis-tagged. They are off by default. The collection records which extraction run they came from.
+
+### 6.2 Retrieval
+
+**Hybrid retrieval** (`HybridSearch`, the default) merges two rankings by reciprocal rank fusion (score = Σ 1/(60 + rank)):
+- the vector ranking from Chroma;
+- the BM25 keyword ranking from the related-abstract search tool (§3).
+
+BM25 hits are looked up in Chroma, which applies the same filters and supplies each project's best-matching passages.
+
+Hybrid retrieval was added after a test question exposed a miss. For "What research addresses hurricane impacts on hospitals and healthcare on the Gulf Coast?", vector search returned six Gulf hurricane projects and missed *Evacuation Decision-making process of Hospital Administrators in Hurricane Harvey* (1760653), which BM25 ranks third. With fusion, that award is retrieved. `--vector-only` turns fusion off. Each retrieved source records its rank in each retriever.
+
+The vector store also implements the related-abstract `Searcher` interface (§3), so the agent tools can use it instead of BM25 alone.
+
+### 6.3 Answering (`rag/answer.py`)
+
+1. Retrieve the top-*k* projects (default 6), with up to two passages each.
+2. Send the passages, each labeled with its award ID, to the local LLM (`qwen2.5:7b`, temperature 0, same 4,096-token context as extraction). The instructions:
+   - use only the sources, and cite an award ID in brackets after every statement;
+   - include a source only if it directly addresses the question, and never speculate about how a source "could" relate;
+   - never carry a place from the question over to a source;
+   - say which part of the question the sources don't cover, or reply "The retrieved awards do not cover this question."
+3. **Citation check.** Bracketed 7-digit IDs are matched against the retrieved projects. A cited ID that wasn't retrieved is reported as invalid, and the answer is flagged. An answer that cites nothing, other than the no-coverage reply, is flagged too.
+4. **Place check.** If the question names a U.S. state or one of 13 regions, every answer sentence that repeats that place next to a citation is checked against the cited source's text. The source must name the place or, for a region, one of a short list of its member states or features. Otherwise the answer is flagged. The check is a heuristic:
+   - a sentence inherits its line's citations;
+   - sentences with a negation are skipped;
+   - it covers only places named in the question.
+5. Each answer (question, filters, sources with ranks, citations, warnings, model, prompt version, retriever, embedder) is appended to the audit log as tool `rag_answer`.
+
+**Prompt iterations.** Prompt versions r1–r3 were tuned on four ad-hoc questions. There is no labeled question-answer set:
+- r1 cited loosely related awards with "could be relevant" speculation, including for a question about asteroid impacts on satellites.
+- r2 stopped the speculation but told readers a power-grid project "focuses on the Southwest region", though its abstract names no place.
+- r3 added the place rule. On the same question, qwen still attributed "the Southwest" to two grid projects whose abstracts name no place. The place check flagged both.
+- r3 also refused the hospital question even after hybrid retrieval supplied the relevant award. With a 7B model, prompt rules alone don't prevent either error, which is why the place check is deterministic code.
+
+### 6.4 What this does and doesn't guarantee
+
+- **Every cited ID was retrieved.** That much is guaranteed. Whether the cited abstract supports the sentence is **not** checked, apart from the place check above. Read the cited abstracts before relying on an answer.
+- **"Not covered" can be wrong in two ways.** A project the retriever misses can't be cited, and the model can also decline to use a relevant source it was given (as in the hospital example).
+- **Region questions** rely on the abstract naming the place (or on the unvalidated state filter). The embedding model has no notion of which states make up "the Southwest".
+- **Retrieval quality is unmeasured.** There is no labeled set of questions with known relevant awards, so no recall or precision figures exist. The examples above are spot checks.
+
+## 7. Limitations
 
 1. **Count is not effort.** A project counts as 1 regardless of its funding, length or team size. Award amounts are in the data but are not used.
 2. **NSF is not all research.** Mission-agency, DoD, state, private and international work is missing. A "gap" means a gap in NSF-funded work that names a place.
@@ -203,7 +256,7 @@ The report gives, for each check that reruns the gap, the Spearman rank correlat
 7. **EAL is one view of risk.** It is in dollars, so wealthy states with expensive exposure dominate. The NRI's social-vulnerability and resilience components are not in the v1.20 state table and are not used.
 8. **Spatial statistics on 49 units** have little power. LISA p-values are not adjusted for multiple comparisons.
 
-## 7. Reproducing
+## 8. Reproducing
 
 | Step | Command |
 |---|---|
@@ -212,5 +265,7 @@ The report gives, for each check that reruns the gap, the Spearman rank correlat
 | Collect | `python -m hazard_gap.collect.nsf` |
 | Extract | `python -m hazard_gap.extract.run` (resumable; about 9 s per new extraction on a GTX 1660 Super) |
 | Validate, geocheck, gap, compare | `python -m hazard_gap.finish` |
+| Vector index | `python -m hazard_gap.rag.store --extractions data/processed/extractions_<model>_<pv>.jsonl --rebuild` (about 20 min on CPU) |
+| Ask | `python -m hazard_gap.rag.answer "<question>" [--states AZ NM] [--hazard wildfire] [--retrieve-only]` |
 
 Data sources and access dates are in [`DATA_SOURCES.md`](DATA_SOURCES.md).

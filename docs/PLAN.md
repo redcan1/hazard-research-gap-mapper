@@ -8,7 +8,7 @@
 - [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures). Prompt v4 written and run on dev (50) + gold (100) only; full v4 run in progress (restarted 2026-12-16 with identical-input reuse: awards whose title + abstract match an already-extracted award copy its result, marked `copied_from`)
 - [x] 3. Gold set: 100 gold items labeled by Claude (LLM reference labels, user's decision); 1 human label. Dev set (50) also labeled by Claude, for prompt tuning.
 - [ ] 4. Agent: geocoding tool, related-abstract search tool (BM25, `hazard_gap.agent.search`), audit log, and a deterministic geocoding cross-check of state tags (`hazard_gap.agent.geocheck`) built; LLM agent loop not built
-- [ ] 5. RAG: embeddings + Chroma/FAISS, cited answers
+- [x] 5. RAG: Chroma store (one entry per project, chunked), hybrid vector + BM25 retrieval, qwen answers with award-ID citations checked against retrieved sources plus a place-attribution check (`hazard_gap.rag`). Spot-checked on 4 questions; no labeled QA set, so retrieval quality is unmeasured. Rebuild the index with v4 extraction metadata after the run
 - [ ] 6. Gap analysis: state level built; counts distinct projects (awards sharing an abstract count once) with per-award counting as a sensitivity check. Run on v3 (`docs/results/gap_state_qwen2.5_7b_v3.md`); geocoder-corrected states added as a sensitivity check; re-run on v4 with `python -m hazard_gap.finish` when the full extraction finishes
 - [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); no human-verified accuracy yet
 - [ ] 8. Display: Streamlit app (or Nerd Map layer)
@@ -17,7 +17,7 @@
 ## Key design decisions (fill in as made)
 
 - LLM backend: local Ollama, `qwen2.5:7b` (no paid APIs)
-- Embedding model:
-- Vector store:
+- Embedding model: all-MiniLM-L6-v2 via chromadb ONNX on CPU (no GPU contention with Ollama; 256-token limit, so 140-word chunks)
+- Vector store: Chroma 1.5.9 (persistent, cosine), embeddings computed by our code; hybrid with BM25 by reciprocal rank fusion
 - Geographic unit: state (50 + DC). Extracted locations are almost all state-level.
 - Gap score definition: expected awards = total awards x state's share of NRI Expected Annual Loss (summed over the 11 searched hazards); gap = ln((observed + 1) / (expected + 1)). Flag = EAL in top third, expected >= 3, observed < 50% of expected. Spatial: queen contiguity on the contiguous 48 + DC, Moran's I and LISA, 999 permutations.

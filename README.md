@@ -16,7 +16,7 @@ See [docs/PLAN.md](docs/PLAN.md) for milestones and [CLAUDE.md](CLAUDE.md) for c
 
 ## Status
 
-Collection, extraction, validation against reference labels, the geocoding cross-check, and the state-level gap analysis are built; RAG search, the agent loop, and the display are not. Validation labels were written by Claude, not a human, so reported scores are agreement between two LLMs, not accuracy. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
+Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built; the agent loop and the display are not. Validation labels were written by Claude, not a human, so reported scores are agreement between two LLMs, not accuracy. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
 
 ## Setup
 

@@ -9,8 +9,12 @@ description = "Maps natural-hazard research awards against hazard risk to find r
 requires-python = ">=3.11"
 # Direct imports only, with ranges that admit the tested versions. Exact versions of everything
 # (including transitive packages) are in requirements.lock.txt; install from that to reproduce
-# results. Add RAG/vector-store packages when that milestone is built.
+# results.
 dependencies = [
+  "chromadb>=1.5.9,<2",
+  # chromadb 1.5.9's bundled MiniLM embedder calls Tokenizer.enable_truncation, which
+  # tokenizers 1.0 removed.
+  "tokenizers>=0.23,<1",
   "requests>=2.34,<3",
   "numpy>=2.5,<3",
   "pandas>=3.1,<4",
