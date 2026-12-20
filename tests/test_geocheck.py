@@ -153,3 +153,33 @@ def test_street_matches_ignored_and_us_without_state_is_unverifiable():
 
 def test_foreign_top_match_with_us_runner_up_is_not_a_conflict():
     assert gk.classify(["VI"], res(cand(None, "gb"), cand("IN"))) == ("not_found", None)
+
+
+def named(state, name, country="us", category=None):
+    c = cand(state, country, name=name)
+    c.category = category
+    return c
+
+
+def test_abbreviations_parks_and_street_only_hints_keep_the_model_state():
+    # Cases from the full v4 run where the geocoder overruled a correct model state.
+    geo = FakeGeocoder({
+        "St. George": res(named("UT", "St. George")),
+        "St. George, Maine": res(named("ME", "Saint George")),  # OSM spells it out
+        "Onslow Bay": res(named(None, "Onslow Street Reserve", "au", "leisure")),
+        "Buena Vista": res(named("IA", "Buena Vista County")),
+        "Buena Vista, Nevada": res(named("NV", "Buena Vista", category="highway")),
+    })  # fmt: skip
+    rows = [
+        row(1, [("St. George", "city", ["ME"])]),
+        row(2, [("Onslow Bay", "site", ["NC"])]),
+        row(3, [("Buena Vista", "city", ["NV"])]),
+    ]
+    out = gk.check(rows, geo)
+    assert {r["name"]: r["outcome"] for r in out} == {
+        "St. George": "agree_with_hint",
+        "Onslow Bay": "not_found",
+        "Buena Vista": "conflict_unverified",
+    }
+    assert gk.adjusted_states(rows, out) == {"1": {"ME"}, "2": {"NC"}, "3": {"NV"}}
+    assert gk.name_matches("Mt. Rainier", "Mount Rainier")

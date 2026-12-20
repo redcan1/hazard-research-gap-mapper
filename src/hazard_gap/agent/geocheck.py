@@ -9,6 +9,9 @@ Outcomes per place:
                    (an ambiguous name such as "Springfield"; the model's choice is plausible)
   agree_with_hint  no match at first, but "<name>, <model's state>" finds the place in that state
   conflict         the model gave states, the geocoder's matches are U.S. but in none of them
+  conflict_unverified  a conflict or model_us_geo_foreign where "<name>, <model's state>" still
+                   finds something of that name in the model's state, but only a street, trail
+                   or facility. The name exists there, so the model's state is kept.
   model_us_geo_foreign  the model gave states, every geocoder match is outside the U.S.
   model_missed     the model gave no state, the geocoder's top match is in a U.S. state
   agree_no_state   neither side puts it in a U.S. state
@@ -76,6 +79,7 @@ POI_CATEGORIES = {
     "aeroway",
     "railway",  # streets/airports named after places
     "tourism",  # attractions and exhibits ("Himalayan Mountains" at a zoo)
+    "leisure",  # parks and reserves named after places ("Onslow Street Reserve" for Onslow Bay)
 }
 # Names made only of these words are not places ("urban communities", "four cities").
 GENERIC_WORDS = frozenset(
@@ -293,9 +297,13 @@ _DIRECTION = re.compile(
 )
 
 
+# Abbreviations OSM spells out: "St. George" is "Saint George" in OSM.
+_ABBREV = {"st": "saint", "ste": "sainte", "mt": "mount", "ft": "fort"}
+
+
 def _words(text: str) -> set[str]:
     folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
-    return set(re.findall(r"[a-z0-9]+", folded))
+    return {_ABBREV.get(w, w) for w in re.findall(r"[a-z0-9]+", folded)}
 
 
 def name_matches(query: str, name: str) -> bool:
@@ -389,6 +397,17 @@ def check(rows: Iterable[dict], geocoder: Geocoder, limit: int | None = None) ->
                         e["outcome"], e["geo_state"] = "agree_with_hint", st
                         e["geo_hint_match"] = hc[0].display_name
                         break
+                    # Only a street or facility of that name in the model's state ("Buena Vista"
+                    # trail in Nevada for the Buena Vista valley): too weak to confirm the model,
+                    # but enough doubt that a same-name place elsewhere should not overrule it.
+                    weak = [
+                        c
+                        for c in (hint.candidates if not hint.error else [])
+                        if c.us_state_code == st and name_matches(e["query"], c.name)
+                    ]
+                    if weak and e["outcome"] in {"conflict", "model_us_geo_foreign"}:
+                        e["outcome"] = "conflict_unverified"
+                        e["geo_hint_match"] = weak[0].display_name
         out.append(e)
     return out
 
@@ -430,7 +449,8 @@ def summarize(records: list[dict]) -> dict[str, Any]:
     return {"total": Counter(r["outcome"] for r in records), "by_level": by_level}
 
 
-OUTCOMES = ["agree", "agree_ambiguous", "agree_with_hint", "conflict", "model_us_geo_foreign", "model_missed",
+OUTCOMES = ["agree", "agree_ambiguous", "agree_with_hint", "conflict", "conflict_unverified",
+            "model_us_geo_foreign", "model_missed",
             "agree_no_state", "not_found", "skipped_state_name", "skipped_generic",
             "skipped_national"]  # fmt: skip
 

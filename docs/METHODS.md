@@ -2,7 +2,7 @@
 
 How the Hazard Research Gap Mapper turns NSF award abstracts into a state-level map of research gaps, and how far the output can be trusted. Results live in [`docs/results/`](results/) and the agreement reports in `data/gold/`. This document describes the procedure, not the findings.
 
-Status (2026-12-17): every stage below is built and has run on prompt v3. The full prompt v4 extraction is still running; v4 results replace the v3 ones when it finishes (`python -m hazard_gap.finish`). Not built yet: the LLM agent loop (milestone 4) and SBIR extraction and analysis (milestone 1b; the downloader is built).
+Status (2026-12-19): every stage below is built. The full prompt v4 extraction finished (6,375 of 6,375 awards, no failures) and the finish script has run on it; the RAG index still carries v3 metadata. Not built yet: the LLM agent loop (milestone 4) and SBIR extraction and analysis (milestone 1b; the downloader is built).
 
 ## 1. Corpus
 
@@ -95,19 +95,20 @@ The project plan calls for an agent that geocodes named places and searches rela
 **Geocoder cross-check of state tags** (`agent/geocheck.py`)
 - Geocodes every place the model listed for a hazard-research project.
 - Skips national entries, bare state names and generic phrases such as "urban communities".
-- Compares the geocoder's candidates with the model's state codes and classifies the result as agree, agree_ambiguous, agree_with_hint, conflict, model_us_geo_foreign, model_missed, agree_no_state or not_found.
+- Compares the geocoder's candidates with the model's state codes and classifies the result as agree, agree_ambiguous, agree_with_hint, conflict, conflict_unverified, model_us_geo_foreign, model_missed, agree_no_state or not_found.
 
 Corrections are applied only to point-like places (city, county, site). A geocoder returns one point for a region, which says nothing about the states it spans. Several safeguards guard against geocoder errors:
-- Ignore matches that are businesses, streets, airports or tourist attractions.
-- Require the match name to contain the query's distinctive words.
+- Ignore matches that are businesses, streets, parks, airports or tourist attractions.
+- Require the match name to contain the query's distinctive words (with St./Mt./Ft. read as Saint/Mount/Fort, as OSM spells them).
 - Strip metro-area suffixes and direction words from the query.
-- Re-query "*place*, *model's state*" before calling a conflict.
+- Re-query "*place*, *model's state*" before calling a conflict. If that finds only a street or facility of that name in the model's state, the entry becomes conflict_unverified and the model's state is kept.
 - Treat foreign or state-less matches as unverifiable rather than as corrections.
 
 These rules were refined by hand-checking corrections on the partial v4 corpus. That is iteration on corpus data, not on gold:
 - First rule set: 21 corrections, 12 of them wrong.
 - Second: 9 corrections, 2 wrong.
 - Third: 7 corrections, all judged correct on review.
+- On the full v4 corpus the third rule set made 20 corrections; 5 were wrong (St. George ME x2 and St. Paul Island AK lost to OSM's "Saint" spelling, Onslow Bay NC matched a park in Sydney, the Buena Vista valley NV matched Buena Vista County IA). The fourth rule set (abbreviations, parks, conflict_unverified) makes 14 corrections, all judged correct on review. It costs one: the FL tag on a Grand Bahama project is now kept because a "Grand Bahama Lane" exists in Florida.
 
 The geocoder is not assumed to be right. `geocheck --labels gold` scores the model's states and the corrected states against the reference labels. Corrected states feed only a sensitivity check (§5.4), never the main analysis.
 
