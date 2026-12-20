@@ -12,7 +12,7 @@
 - [ ] 6. Gap analysis: state level built; counts distinct projects (awards sharing an abstract count once) with per-award counting as a sensitivity check. Run on v3 (`docs/results/gap_state_qwen2.5_7b_v3.md`); geocoder-corrected states added as a sensitivity check; run on full v4 (`docs/results/gap_state_qwen2.5_7b_v4.md`, 2026-12-19)
 - [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); no human-verified accuracy yet
 - [ ] 8. Display: Streamlit app (or Nerd Map layer)
-- [ ] 9. Write-up: methods and limitations drafted in `docs/METHODS.md` (2026-12-17); results write-up waits for the v4 run
+- [ ] 9. Write-up: methods and limitations in `docs/METHODS.md` (2026-12-17); v4 results in `docs/RESULTS.md` (2026-12-20). Open: update after human labels or a display
 
 ## Key design decisions (fill in as made)
 
