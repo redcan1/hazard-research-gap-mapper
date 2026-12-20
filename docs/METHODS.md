@@ -2,7 +2,7 @@
 
 How the Hazard Research Gap Mapper turns NSF award abstracts into a state-level map of research gaps, and how far the output can be trusted. Results live in [`docs/results/`](results/) and the agreement reports in `data/gold/`. This document describes the procedure, not the findings.
 
-Status (2026-12-19): every stage below is built. The full prompt v4 extraction finished (6,375 of 6,375 awards, no failures) and the finish script has run on it; the RAG index still carries v3 metadata. Not built yet: the LLM agent loop (milestone 4) and SBIR extraction and analysis (milestone 1b; the downloader is built).
+Status (2026-12-19): every stage below is built. The full prompt v4 extraction finished (6,375 of 6,375 awards, no failures) and the finish script has run on it, and the RAG index carries v4 metadata. SBIR awards are extracted but not merged into the gap analysis or the RAG index. Not built yet: the LLM agent loop (milestone 4).
 
 ## 1. Corpus
 
@@ -25,7 +25,7 @@ Status (2026-12-19): every stage below is built. The full prompt v4 extraction f
 - "Earthquake" alone returned about 7,400 of the raw hits, so the corpus skews toward seismic work.
 - NSF funds mostly basic and university research. It is not all U.S. hazard research: mission agencies (NOAA, USGS, DoD, DOE, FEMA) and private work are missing.
 
-**SBIR/STTR awards** (`hazard_gap.collect.sbir`; ingested, not yet in the analysis). These add small-business work funded by DoD, DOE, USDA, NASA, NOAA and others. The SBIR.gov API returns HTTP 403, so the source is the bulk CSV (see `DATA_SOURCES.md`).
+**SBIR/STTR awards** (`hazard_gap.collect.sbir`; extracted, not yet in the analysis or RAG). These add small-business work funded by DoD, DOE, USDA, NASA, NOAA and others. The SBIR.gov API returns HTTP 403, so the source is the bulk CSV (see `DATA_SOURCES.md`).
 - **Filter.** Award year 2015 or later, a non-empty abstract, and at least one of the same 16 keywords in the title or abstract. Keywords are matched locally, case-insensitively, at a word start, so recall differs from NSF's server-side search.
 - **Personal data.** Contact and PI names, phones and emails, and company street addresses are never read.
 - **IDs.** The CSV has no award ID, so `id` is `sbir-` plus a hash of agency, tracking number, contract, phase, year and title.
@@ -35,6 +35,7 @@ Status (2026-12-19): every stage below is built. The full prompt v4 extraction f
   - The bulk file has almost nothing after 2023.
   - Many keyword hits are passing mentions (e.g. drought-tolerant crops, a VR collaboration tool built for a hurricane-related solicitation). Extraction decides what counts as hazard research, as for NSF.
   - SBIR abstracts rarely name a study location. The company's state is not used as one.
+- **Extraction** (qwen2.5:7b, prompt v4, 2026-12-20; 400 of the 402 pass the 2015 start-date filter; unvalidated, no SBIR items in the gold set). 134 of 400 are flagged as hazard research. Primary hazard: wildfire 69, flood 23, earthquake 12, hurricane 10, drought 7, extreme heat 6, none 5. Rate by agency: DoD 14/107, DOE 20/88, USDA 30/67, NASA 23/41, Commerce 19/33. Only 31 of the 134 name any place and 13 a U.S. state, so SBIR adds almost nothing to the state map. A spot check of 12 looked plausible except a DoD seismic-source cataloging project tagged earthquake, which is likely explosion monitoring.
 
 ## 2. Structured extraction
 
