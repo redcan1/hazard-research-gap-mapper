@@ -17,8 +17,16 @@ is_hazard_research flag, hazard types, and U.S. states, so queries can be filter
 AZ/NM/NV/UT for "the Southwest"). These fields are unvalidated LLM output; a filter can drop
 relevant projects the model mis-tagged.
 
+Sources: NSF awards, plus SBIR/STTR awards with ``--sbir`` (``collect.sbir``; IDs ``sbir-<hash>``).
+Every chunk carries ``source`` ("nsf" or "sbir"); SBIR chunks also carry ``agency`` and ``phase``.
+The collection records which sources it holds, and ``corpus_awards`` loads the same awards
+for the BM25 half of hybrid search. (The collection keeps its original name,
+``nsf_awards_2015``, even when it holds SBIR awards.)
+
 CLI:  python -m hazard_gap.rag.store                 # build (resumes; skips chunks already in)
       python -m hazard_gap.rag.store --extractions data/processed/extractions_qwen2.5_7b_v4.jsonl --rebuild
+      python -m hazard_gap.rag.store --extractions data/processed/extractions_qwen2.5_7b_v4.jsonl \
+          --sbir --sbir-extractions data/processed/extractions_sbir_qwen2.5_7b_v4.jsonl --rebuild
       python -m hazard_gap.rag.store --status
 """
 
@@ -38,8 +46,9 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from ..agent.search import SNIPPET_CHARS, SearchHit
+from ..collect.sbir import PROCESSED_PATH as SBIR_PATH
 from ..corpus import clean_abstract, project_key
-from ..extract.run import load_awards, start_year
+from ..extract.run import AWARDS_PATH, load_awards, start_year
 from ..extract.schema import US_STATES
 
 log = logging.getLogger(__name__)
@@ -59,6 +68,22 @@ _BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 _STATE_CODES = sorted(set(US_STATES.values()))
+SOURCES = ("nsf", "sbir")
+SOURCE_PATHS = {"nsf": AWARDS_PATH, "sbir": SBIR_PATH}
+
+
+def corpus_awards(sources: Iterable[str] = ("nsf",), min_year: int = 2015) -> list[dict]:
+    """Awards from the given sources (start year >= min_year), each with ``source`` set."""
+    out = []
+    for src in sources:
+        for a in load_awards(SOURCE_PATHS[src], min_year=min_year):
+            out.append({**a, "source": a.get("source") or src})
+    return out
+
+
+def collection_sources(col) -> list[str]:
+    """Sources a collection holds (collections built before SBIR support hold NSF only)."""
+    return ((col.metadata or {}).get("sources") or "nsf").split("+")
 
 
 class Embedder(Protocol):
@@ -148,9 +173,13 @@ def project_docs(
             "award_ids": ",".join(ids),
             "title": title,
             "start_year": start_year(rep) or 0,
+            "source": rep.get("source") or "nsf",
             # One flag per member award, so any award ID can be looked up with a where filter.
             **{f"aid_{i}": True for i in ids},
         }
+        if meta["source"] == "sbir":
+            meta["agency"] = rep.get("agency") or ""
+            meta["phase"] = rep.get("phase") or ""
         if extractions is not None:
             # The project's extraction: first member with a successful one (same rule as the
             # gap analysis's collapse_to_projects).
@@ -194,6 +223,7 @@ def build_index(
     store_dir: Path = STORE_DIR,
     name: str = COLLECTION,
     extractions_tag: str = "none",
+    sources: Sequence[str] = ("nsf",),
     rebuild: bool = False,
     client=None,
     batch: int = BATCH,
@@ -213,13 +243,14 @@ def build_index(
         "chunk_words": CHUNK_WORDS,
         "chunk_overlap": CHUNK_OVERLAP,
         "extractions": extractions_tag,
+        "sources": "+".join(sources),
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     col = client.get_or_create_collection(
         name, embedding_function=None, configuration={"hnsw": {"space": "cosine"}}, metadata=meta
     )
-    for key in ("embedder", "extractions"):
-        have = (col.metadata or {}).get(key)
+    for key in ("embedder", "extractions", "sources"):
+        have = (col.metadata or {}).get(key, "nsf" if key == "sources" else None)
         if have != meta[key]:
             raise ValueError(
                 f"collection {name!r} was built with {key}={have!r}, not {meta[key]!r}; "
@@ -252,9 +283,14 @@ def where_filter(
     hazard: str | None = None,
     states: Iterable[str] = (),
     hazard_research_only: bool = False,
+    source: str | None = None,
 ) -> dict[str, Any] | None:
-    """Chroma ``where`` clause over the extraction metadata (None if no filter)."""
+    """Chroma ``where`` clause over the extraction metadata and source (None if no filter)."""
     clauses: list[dict[str, Any]] = []
+    if source:
+        if source not in SOURCES:
+            raise ValueError(f"unknown source {source!r}; expected one of {SOURCES}")
+        clauses.append({"source": source})
     if hazard_research_only:
         clauses.append({"is_hazard_research": True})
     if hazard:
@@ -455,6 +491,8 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Build the Chroma vector store over award abstracts.")
     ap.add_argument("--extractions", type=Path, help="extractions JSONL to add as filter metadata")
     ap.add_argument("--rebuild", action="store_true", help="drop and rebuild the collection")
+    ap.add_argument("--sbir", action="store_true", help="also index SBIR awards (collect.sbir)")
+    ap.add_argument("--sbir-extractions", type=Path, help="SBIR extractions JSONL (with --sbir)")
     ap.add_argument("--limit", type=int, help="index only the first N projects (smoke test)")
     ap.add_argument("--min-year", type=int, default=2015)
     ap.add_argument("--status", action="store_true")
@@ -470,12 +508,24 @@ def main(argv: list[str] | None = None) -> None:
     extractions, tag = (None, "none")
     if args.extractions:
         extractions, tag = load_extractions(args.extractions)
-    docs = project_docs(load_awards(min_year=args.min_year), extractions)
+    sources = ["nsf", "sbir"] if args.sbir else ["nsf"]
+    if args.sbir_extractions:
+        if not args.sbir or extractions is None:
+            ap.error("--sbir-extractions needs --sbir and --extractions")
+        sbir_ex, sbir_tag = load_extractions(args.sbir_extractions)
+        extractions.update(sbir_ex)
+        if sbir_tag != tag:
+            tag = f"{tag}; sbir: {sbir_tag}"
+    elif args.sbir and extractions is not None:
+        ap.error("--sbir with --extractions needs --sbir-extractions (else SBIR has no metadata)")
+    docs = project_docs(corpus_awards(sources, min_year=args.min_year), extractions)
     if args.limit:
         keep = sorted({d.metadata["award_id"] for d in docs})[: args.limit]
         docs = [d for d in docs if d.metadata["award_id"] in set(keep)]
     log.info("%d chunks from %d projects", len(docs), len({d.metadata["award_id"] for d in docs}))
-    summary = build_index(docs, MiniLMEmbedder(), extractions_tag=tag, rebuild=args.rebuild)
+    summary = build_index(
+        docs, MiniLMEmbedder(), extractions_tag=tag, sources=sources, rebuild=args.rebuild
+    )
     print(json.dumps(summary, indent=2, default=str))
 
 

@@ -4,7 +4,7 @@
 
 - [x] 0. Environment: Python 3.12 venv; exact versions pinned in `requirements.lock.txt` (verified 2026-12-17: installs into a fresh venv, `pip check` clean, tests pass)
 - [x] 1. Collect: NSF downloader built and smoke-tested (50/keyword); full download run: 14,874 unique awards
-- [ ] 1b. SBIR.gov: API returns 403; bulk CSV downloader built (`hazard_gap.collect.sbir`, 2026-12-17): 402 hazard-keyword awards from 2015+ after dropping 65 already in the NSF corpus; file has almost no awards after 2023. Extracted with v4 on 2026-12-20 (400 awards; 134 hazard research, only 13 name a U.S. state); not merged into the gap analysis or RAG
+- [ ] 1b. SBIR.gov: API returns 403; bulk CSV downloader built (`hazard_gap.collect.sbir`, 2026-12-17): 402 hazard-keyword awards from 2015+ after dropping 65 already in the NSF corpus; file has almost no awards after 2023. Extracted with v4 on 2026-12-20 (400 awards; 134 hazard research, only 13 name a U.S. state); in the RAG index (`--sbir`, `--source sbir`); not in the gap analysis (too few located awards)
 - [x] 2. Extract: prompt v3 run on all 6,375 awards from 2015+ (6,369 ok, 6 known failures). Prompt v4 written and run on dev (50) + gold (100) only; full v4 run finished 2026-12-19 (6,375 ok, 0 failed; awards whose title + abstract match an already-extracted award copy its result, marked `copied_from`)
 - [x] 3. Gold set: 100 gold items labeled by Claude (LLM reference labels, user's decision); 1 human label. Dev set (50) also labeled by Claude, for prompt tuning.
 - [ ] 4. Agent: geocoding tool, related-abstract search tool (BM25, `hazard_gap.agent.search`), audit log, and a deterministic geocoding cross-check of state tags (`hazard_gap.agent.geocheck`) built; LLM agent loop not built

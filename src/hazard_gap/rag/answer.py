@@ -18,6 +18,7 @@ CLI:
   python -m hazard_gap.rag.answer "What research covers wildfire threats to the power grid in the Southwest?"
   python -m hazard_gap.rag.answer "..." --states AZ NM NV UT --hazard wildfire --hazard-only
   python -m hazard_gap.rag.answer "..." --retrieve-only
+  python -m hazard_gap.rag.answer "..." --source sbir      # only SBIR awards (if indexed)
 """
 
 from __future__ import annotations
@@ -37,13 +38,15 @@ from pydantic import BaseModel
 
 from ..agent.audit import ToolCallLog
 from ..agent.search import BM25Index
-from ..extract.run import load_awards
 from ..extract.schema import US_STATES
 from .store import (
+    SOURCES,
     HybridSearch,
     MiniLMEmbedder,
     ProjectHit,
     VectorSearch,
+    collection_sources,
+    corpus_awards,
     open_collection,
     where_filter,
 )
@@ -58,15 +61,20 @@ SOURCE_CHARS = 1400  # per source; keeps k=6 sources inside a 4,096-token contex
 #       include asteroid impacts"): ask for direct relevance only and a note on what's missing.
 #   r3  r2 copied the question's place onto a source ("focuses on the Southwest region" for an
 #       abstract that names no region): never attribute the question's place to a source.
-PROMPT_VERSION = "r3"
+#   r4  SBIR awards added to the index: the prompt names both NSF and SBIR/STTR awards and the
+#       SBIR ID form; sources show the funding agency. Rules otherwise unchanged from r3.
+PROMPT_VERSION = "r4"
 NO_COVERAGE = "The retrieved awards do not cover this question."
 SYSTEM_PROMPT = """\
-You answer questions about U.S. National Science Foundation (NSF) research awards, using ONLY the
-sources provided. Each source starts with its award ID in square brackets.
+You answer questions about U.S. federally funded research awards, using ONLY the sources
+provided. Sources are National Science Foundation (NSF) grants, with 7-digit IDs, or Small
+Business Innovation Research (SBIR/STTR) awards from various agencies, with IDs like
+sbir-0a1b2c3d4e5f. Each source starts with its award ID in square brackets, then the year and,
+for SBIR awards, the funding agency.
 
 Rules:
-- Cite the award ID in square brackets after every statement that uses a source, e.g. [2012345].
-  Cite only IDs that appear in the sources. Never make up an ID.
+- Cite the award ID in square brackets after every statement that uses a source, e.g. [2012345]
+  or [sbir-0a1b2c3d4e5f]. Cite only IDs that appear in the sources. Never make up an ID.
 - Use only what the sources say. Do not add locations, funding amounts, findings, or institutions
   that the sources do not state.
 - Include a source only if it directly addresses the question. Many retrieved sources are only
@@ -103,7 +111,7 @@ PLACE_TERMS = sorted(
     set(REGIONS) | {s for s in US_STATES if s not in {"us virgin islands"}}, key=len, reverse=True
 )
 
-_ID = re.compile(r"(?<!\d)\d{7}(?!\d)")
+_ID = re.compile(r"(?<![\w-])(?:\d{7}|sbir-[0-9a-f]{12})(?![\w-])")
 _BRACKET = re.compile(r"\[([^\[\]]{1,200})\]")
 
 
@@ -154,6 +162,8 @@ class Source(BaseModel):
     title: str
     start_year: int | None
     similarity: float
+    source: str = "nsf"
+    agency: str = ""
     ranks: dict[str, int] = {}  # rank in each retriever that found it
     cited: bool = False
 
@@ -187,9 +197,18 @@ def format_sources(hits: list[ProjectHit], max_chars: int = SOURCE_CHARS) -> str
         )
         if len(text) > max_chars:
             text = text[:max_chars].rsplit(" ", 1)[0] + " ..."
-        year = f" ({h.start_year})" if h.start_year else ""
-        blocks.append(f"[{h.award_id}]{year}\n{text}")
+        blocks.append(f"[{h.award_id}]{source_label(h.start_year, h.metadata)}\n{text}")
     return "\n\n".join(blocks)
+
+
+def source_label(year: int | None, meta: dict[str, Any]) -> str:
+    """" (2019)" for NSF, " (2019, SBIR Phase II, Department of Defense)" for SBIR."""
+    parts = [str(year)] if year else []
+    if meta.get("source") == "sbir":
+        parts.append(" ".join(x for x in ("SBIR", meta.get("phase") or "") if x))
+        if meta.get("agency"):
+            parts.append(meta["agency"])
+    return f" ({', '.join(parts)})" if parts else ""
 
 
 def user_prompt(question: str, hits: list[ProjectHit]) -> str:
@@ -197,7 +216,8 @@ def user_prompt(question: str, hits: list[ProjectHit]) -> str:
 
 
 def cited_ids(answer: str) -> list[str]:
-    """7-digit IDs the answer cites in brackets (e.g. [2012345] or [2012345, 2054321]), in order."""
+    """Award IDs the answer cites in brackets, in order: 7-digit NSF IDs and SBIR IDs
+    (e.g. [2012345], [2012345, 2054321], [sbir-0a1b2c3d4e5f])."""
     out: list[str] = []
     for m in _BRACKET.finditer(answer):
         for i in _ID.findall(m.group(1)):
@@ -286,6 +306,7 @@ def answer_question(
     hazard: str | None = None,
     states: list[str] | None = None,
     hazard_research_only: bool = False,
+    source: str | None = None,
     audit: ToolCallLog | None = None,
 ) -> Answer:
     """generator=None retrieves only (no LLM call)."""
@@ -294,12 +315,19 @@ def answer_question(
         "hazard": hazard,
         "states": states or [],
         "hazard_research_only": hazard_research_only,
+        "source": source,
     }
     where = where_filter(
-        hazard=hazard, states=states or [], hazard_research_only=hazard_research_only
+        hazard=hazard,
+        states=states or [],
+        hazard_research_only=hazard_research_only,
+        source=source,
     )
-    if where and (search.col.metadata or {}).get("extractions", "none") == "none":
+    extraction_filter = hazard or states or hazard_research_only
+    if extraction_filter and (search.col.metadata or {}).get("extractions", "none") == "none":
         raise ValueError("filters need a store built with --extractions")
+    if source and source not in collection_sources(search.col):
+        raise ValueError(f"the store holds no {source} awards (build it with --{source})")
     hits = search.projects(question, k=k, where=where)
     warnings: list[str] = []
     text, valid, invalid, reps = None, [], [], set()
@@ -326,6 +354,8 @@ def answer_question(
                 title=h.title,
                 start_year=h.start_year,
                 similarity=h.similarity,
+                source=h.metadata.get("source") or "nsf",
+                agency=h.metadata.get("agency") or "",
                 ranks=h.ranks,
                 cited=h.award_id in reps,
             )
@@ -362,8 +392,9 @@ def format_answer(a: Answer) -> str:
         sib = f" (+{len(s.award_ids) - 1} collaborative)" if len(s.award_ids) > 1 else ""
         year = s.start_year or "?"
         how = "+".join(f"{r}#{n}" for r, n in s.ranks.items())
+        src = f"  SBIR/{s.agency}" if s.source == "sbir" else ""
         lines.append(
-            f" {mark} [{s.award_id}]{sib} {year}  sim {s.similarity:.3f}  {how}  {s.title}"
+            f" {mark} [{s.award_id}]{sib} {year}  sim {s.similarity:.3f}  {how}{src}  {s.title}"
         )
     model = f"{a.model} prompt {a.prompt_version}" if a.model else "retrieval only"
     lines.append(f"\n{model}; {a.retriever}; embedder {a.embedder}; k={a.k}; {a.seconds:.1f} s")
@@ -371,7 +402,7 @@ def format_answer(a: Answer) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description="Answer a question with citations to NSF award IDs.")
+    ap = argparse.ArgumentParser(description="Answer a question with citations to award IDs.")
     ap.add_argument("question")
     ap.add_argument("-k", type=int, default=DEFAULT_K, help="projects to retrieve")
     ap.add_argument("--hazard", help="only projects the model tagged with this hazard")
@@ -379,6 +410,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--hazard-only", action="store_true", help="only projects flagged hazard research"
     )
+    ap.add_argument("--source", choices=SOURCES, help="only awards from this source")
     ap.add_argument("--retrieve-only", action="store_true", help="skip the LLM; list sources")
     ap.add_argument("--model", default="qwen2.5:7b")
     ap.add_argument("--vector-only", action="store_true", help="skip BM25 fusion")
@@ -390,7 +422,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.vector_only:
         search = VectorSearch(col, MiniLMEmbedder())
     else:
-        search = HybridSearch(col, MiniLMEmbedder(), BM25Index(load_awards(min_year=2015)))
+        # BM25 over the same awards the collection holds.
+        bm25 = BM25Index(corpus_awards(collection_sources(col), min_year=2015))
+        search = HybridSearch(col, MiniLMEmbedder(), bm25)
     gen = None if args.retrieve_only else OllamaChat(model=args.model)
     a = answer_question(
         args.question,
@@ -400,6 +434,7 @@ def main(argv: list[str] | None = None) -> None:
         hazard=args.hazard,
         states=args.states,
         hazard_research_only=args.hazard_only,
+        source=args.source,
         audit=ToolCallLog(),
     )
     print(json.dumps(a.model_dump(), indent=2) if args.json else format_answer(a))

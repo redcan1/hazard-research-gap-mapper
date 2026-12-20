@@ -17,7 +17,9 @@ from hazard_gap.rag.answer import (
     answer_question,
     check_citations,
     cited_ids,
+    format_answer,
     place_terms,
+    source_label,
     unsupported_places,
     user_prompt,
 )
@@ -26,6 +28,7 @@ from hazard_gap.rag.store import (
     VectorSearch,
     build_index,
     chunk_words,
+    collection_sources,
     extraction_metadata,
     project_docs,
     strip_boilerplate,
@@ -323,3 +326,57 @@ def test_hybrid_with_real_bm25(client):
     h = hybrid(client, BM25Index(AWARDS))
     hits = h.projects("earthquake ground motion basins", k=2)
     assert hits[0].award_id == "2000004" and set(hits[0].ranks) == {"vector", "bm25"}
+
+
+SBIR = {
+    "id": "sbir-0a1b2c3d4e5f", "source": "sbir", "title": "Wildfire detection for utility lines",
+    "abstractText": "wildfire detection sensors utility power lines", "startDate": "06/01/2019",
+    "agency": "Department of Energy", "phase": "Phase II",
+}  # fmt: skip
+SBIR_EX = {"is_hazard_research": True, "primary_hazard": "wildfire", "hazard_types": ["wildfire"],
+           "geographic_focus": []}  # fmt: skip
+
+
+def mixed_search(client, sources=("nsf", "sbir")):
+    name = f"test-{uuid.uuid4().hex[:8]}"
+    awards = [{**a, "source": "nsf"} for a in AWARDS] + [SBIR]
+    docs = project_docs(awards, {**EXTRACTIONS, SBIR["id"]: SBIR_EX})
+    build_index(docs, FakeEmbedder(), name=name, extractions_tag="fake v0", sources=sources,
+                client=client)  # fmt: skip
+    return VectorSearch(client.get_collection(name, embedding_function=None), FakeEmbedder())
+
+
+def test_sbir_awards_are_indexed_labeled_filtered_and_citable(client):
+    s = mixed_search(client)
+    assert collection_sources(s.col) == ["nsf", "sbir"]
+    hits = s.projects("wildfire power lines", k=4)
+    sb = next(h for h in hits if h.award_id == SBIR["id"])
+    assert sb.metadata["source"] == "sbir" and sb.metadata["agency"] == "Department of Energy"
+    assert next(h for h in hits if h.award_id == "2000001").metadata["source"] == "nsf"
+    only = s.projects("wildfire power lines", where=where_filter(source="sbir"))
+    assert [h.award_id for h in only] == [SBIR["id"]]
+    assert source_label(2019, sb.metadata) == " (2019, SBIR Phase II, Department of Energy)"
+    assert source_label(2020, {"source": "nsf"}) == " (2020)"
+    assert "[sbir-0a1b2c3d4e5f] (2019, SBIR Phase II, Department of Energy)" in user_prompt(
+        "q", [sb]
+    )
+    assert cited_ids("Sensors [sbir-0a1b2c3d4e5f] and [2000001]; not sbir-0a1b2c3d4e5fff") == [
+        "sbir-0a1b2c3d4e5f", "2000001",
+    ]  # fmt: skip
+    gen = FakeGenerator("- Utility-line wildfire sensors [sbir-0a1b2c3d4e5f].")
+    a = answer_question("wildfire power lines", s, gen, k=4, source="sbir")
+    assert a.citations == [SBIR["id"]] and not a.warnings
+    assert a.sources[0].source == "sbir" and "SBIR/Department of Energy" in format_answer(a)
+    with pytest.raises(ValueError):
+        where_filter(source="nih")
+
+
+def test_source_filter_needs_sbir_in_store_and_sources_must_match(client):
+    s = make_search(client)  # NSF only
+    assert collection_sources(s.col) == ["nsf"]
+    with pytest.raises(ValueError, match="no sbir awards"):
+        answer_question("wildfire", s, None, source="sbir")
+    with pytest.raises(ValueError, match="sources"):
+        build_index(project_docs(AWARDS, EXTRACTIONS), FakeEmbedder(), name=s.col.name,
+                    extractions_tag="fake v0", sources=("nsf", "sbir"), client=client)  # fmt: skip
+

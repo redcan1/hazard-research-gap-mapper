@@ -2,7 +2,7 @@
 
 How the Hazard Research Gap Mapper turns NSF award abstracts into a state-level map of research gaps, and how far the output can be trusted. Results live in [`docs/results/`](results/) and the agreement reports in `data/gold/`. This document describes the procedure, not the findings.
 
-Status (2026-12-19): every stage below is built. The full prompt v4 extraction finished (6,375 of 6,375 awards, no failures) and the finish script has run on it, and the RAG index carries v4 metadata. SBIR awards are extracted but not merged into the gap analysis or the RAG index. Not built yet: the LLM agent loop (milestone 4).
+Status (2026-12-19): every stage below is built. The full prompt v4 extraction finished (6,375 of 6,375 awards, no failures) and the finish script has run on it, and the RAG index carries v4 metadata. SBIR awards are extracted and in the RAG index, but not in the gap analysis. Not built yet: the LLM agent loop (milestone 4).
 
 ## 1. Corpus
 
@@ -25,7 +25,7 @@ Status (2026-12-19): every stage below is built. The full prompt v4 extraction f
 - "Earthquake" alone returned about 7,400 of the raw hits, so the corpus skews toward seismic work.
 - NSF funds mostly basic and university research. It is not all U.S. hazard research: mission agencies (NOAA, USGS, DoD, DOE, FEMA) and private work are missing.
 
-**SBIR/STTR awards** (`hazard_gap.collect.sbir`; extracted, not yet in the analysis or RAG). These add small-business work funded by DoD, DOE, USDA, NASA, NOAA and others. The SBIR.gov API returns HTTP 403, so the source is the bulk CSV (see `DATA_SOURCES.md`).
+**SBIR/STTR awards** (`hazard_gap.collect.sbir`; extracted and searchable through RAG, not in the gap analysis). These add small-business work funded by DoD, DOE, USDA, NASA, NOAA and others. The SBIR.gov API returns HTTP 403, so the source is the bulk CSV (see `DATA_SOURCES.md`).
 - **Filter.** Award year 2015 or later, a non-empty abstract, and at least one of the same 16 keywords in the title or abstract. Keywords are matched locally, case-insensitively, at a word start, so recall differs from NSF's server-side search.
 - **Personal data.** Contact and PI names, phones and emails, and company street addresses are never read.
 - **IDs.** The CSV has no award ID, so `id` is `sbir-` plus a hash of agency, tracking number, contract, phase, year and title.
@@ -35,7 +35,7 @@ Status (2026-12-19): every stage below is built. The full prompt v4 extraction f
   - The bulk file has almost nothing after 2023.
   - Many keyword hits are passing mentions (e.g. drought-tolerant crops, a VR collaboration tool built for a hurricane-related solicitation). Extraction decides what counts as hazard research, as for NSF.
   - SBIR abstracts rarely name a study location. The company's state is not used as one.
-- **Extraction** (qwen2.5:7b, prompt v4, 2026-12-20; 400 of the 402 pass the 2015 start-date filter; unvalidated, no SBIR items in the gold set). 134 of 400 are flagged as hazard research. Primary hazard: wildfire 69, flood 23, earthquake 12, hurricane 10, drought 7, extreme heat 6, none 5. Rate by agency: DoD 14/107, DOE 20/88, USDA 30/67, NASA 23/41, Commerce 19/33. Only 31 of the 134 name any place and 13 a U.S. state, so SBIR adds almost nothing to the state map. A spot check of 12 looked plausible except a DoD seismic-source cataloging project tagged earthquake, which is likely explosion monitoring.
+- **Extraction** (qwen2.5:7b, prompt v4, 2026-12-20; 400 of the 402 pass the 2015 start-date filter; unvalidated, no SBIR items in the gold set). 134 of 400 are flagged as hazard research. Primary hazard: wildfire 69, flood 23, earthquake 12, hurricane 10, drought 7, extreme heat 6, none 5. Rate by agency: DoD 14/107, DOE 20/88, USDA 30/67, NASA 23/41, Commerce 19/33. Only 31 of the 134 name any place and 13 a U.S. state, so SBIR adds almost nothing to the state map. A spot check of 12 looked plausible except a DoD seismic-source cataloging project tagged earthquake, which is likely explosion monitoring. Reading all 14 DoD awards flagged as hazard research finds at least 4 more false positives: hypersonic-vehicle ablation, F-35 air-conditioning equipment and carbon/carbon cooling structures tagged extreme heat (engineered heat, not a natural hazard), and a nuclear/seismic event discriminator tagged earthquake.
 
 ## 2. Structured extraction
 
@@ -216,6 +216,7 @@ Code: `hazard_gap.rag`. The aim is to answer questions such as "What research co
 - **Text.** Title + abstract, with NSF's closing boilerplate sentence ("This award reflects NSF's statutory mission …") removed. It appears in nearly every abstract and says nothing about the topic.
 - **Chunking.** The embedding model reads at most 256 tokens, so the text is split into 140-word windows overlapping by 30 words. Each chunk starts with the title.
 - **Embeddings.** all-MiniLM-L6-v2 (384 dimensions) through Chroma's bundled ONNX runtime, on the CPU, so indexing doesn't compete with Ollama for the GPU. Embeddings are computed by the project's code and passed to Chroma, behind a small `Embedder` interface. The collection records the embedder's name and refuses queries or additions made with a different one.
+- **Sources.** NSF awards, and with `--sbir` also the SBIR/STTR awards from §1 (IDs `sbir-<hash>`). Each chunk records its `source`; SBIR chunks also record the funding agency and phase. The collection records which sources it holds, and hybrid search builds its BM25 index over the same awards. SBIR extraction tags are as unvalidated as NSF's, and no SBIR award is in the gold set.
 - **Optional filter metadata.** With `--extractions`, each chunk also carries the extraction's is-hazard-research flag, hazard types and U.S. states, so a question can be restricted (for example, to AZ/NM/NV/UT for "the Southwest"). These tags are **unvalidated LLM output** (§4): a filter can drop relevant projects the model mis-tagged. They are off by default. The collection records which extraction run they came from.
 
 ### 6.2 Retrieval
@@ -224,7 +225,7 @@ Code: `hazard_gap.rag`. The aim is to answer questions such as "What research co
 - the vector ranking from Chroma;
 - the BM25 keyword ranking from the related-abstract search tool (§3).
 
-BM25 hits are looked up in Chroma, which applies the same filters and supplies each project's best-matching passages.
+`--source nsf|sbir` restricts retrieval to one source. BM25 hits are looked up in Chroma, which applies the same filters and supplies each project's best-matching passages.
 
 Hybrid retrieval was added after a test question exposed a miss. For "What research addresses hurricane impacts on hospitals and healthcare on the Gulf Coast?", vector search returned six Gulf hurricane projects and missed *Evacuation Decision-making process of Hospital Administrators in Hurricane Harvey* (1760653), which BM25 ranks third. With fusion, that award is retrieved. `--vector-only` turns fusion off. Each retrieved source records its rank in each retriever.
 
@@ -233,12 +234,12 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 ### 6.3 Answering (`rag/answer.py`)
 
 1. Retrieve the top-*k* projects (default 6), with up to two passages each.
-2. Send the passages, each labeled with its award ID, to the local LLM (`qwen2.5:7b`, temperature 0, same 4,096-token context as extraction). The instructions:
+2. Send the passages, each labeled with its award ID and year (and, for SBIR awards, phase and funding agency), to the local LLM (`qwen2.5:7b`, temperature 0, same 4,096-token context as extraction). The instructions:
    - use only the sources, and cite an award ID in brackets after every statement;
    - include a source only if it directly addresses the question, and never speculate about how a source "could" relate;
    - never carry a place from the question over to a source;
    - say which part of the question the sources don't cover, or reply "The retrieved awards do not cover this question."
-3. **Citation check.** Bracketed 7-digit IDs are matched against the retrieved projects. A cited ID that wasn't retrieved is reported as invalid, and the answer is flagged. An answer that cites nothing, other than the no-coverage reply, is flagged too.
+3. **Citation check.** Bracketed award IDs (7-digit NSF IDs and `sbir-` IDs) are matched against the retrieved projects. A cited ID that wasn't retrieved is reported as invalid, and the answer is flagged. An answer that cites nothing, other than the no-coverage reply, is flagged too.
 4. **Place check.** If the question names a U.S. state or one of 13 regions, every answer sentence that repeats that place next to a citation is checked against the cited source's text. The source must name the place or, for a region, one of a short list of its member states or features. Otherwise the answer is flagged. The check is a heuristic:
    - a sentence inherits its line's citations;
    - sentences with a negation are skipped;
@@ -250,6 +251,7 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 - r2 stopped the speculation but told readers a power-grid project "focuses on the Southwest region", though its abstract names no place.
 - r3 added the place rule. On the same question, qwen still attributed "the Southwest" to two grid projects whose abstracts name no place. The place check flagged both.
 - r3 also refused the hospital question even after hybrid retrieval supplied the relevant award. With a 7B model, prompt rules alone don't prevent either error, which is why the place check is deterministic code.
+- r4 (2026-12-20) only describes the two sources and the SBIR ID form for the SBIR index; the rules are unchanged. Spot checks on r4: SBIR IDs are cited and validated correctly, and `--source sbir` answers an early-wildfire-detection question from two relevant USDA and DOE SBIR awards. For "What DoD-funded work addresses hurricanes or flooding at military bases?" the answer padded a correct "not covered" with three loosely related bullets (the speculation r2 was meant to stop), and the one relevant award (*Rapidly deployable highly resistant maintenance structures*, Air Force) ranked about 10th, outside the top 6. The agency is metadata, not text, so "DoD-funded" in a question does not help retrieval; that award ranks first for "hurricane-resistant structures for Air Force bases" with `--source sbir`.
 
 ### 6.4 What this does and doesn't guarantee
 
@@ -278,7 +280,7 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 | Collect | `python -m hazard_gap.collect.nsf`; SBIR: `python -m hazard_gap.collect.sbir` |
 | Extract | `python -m hazard_gap.extract.run` (resumable; about 9 s per new extraction on a GTX 1660 Super) |
 | Validate, geocheck, gap, compare | `python -m hazard_gap.finish` |
-| Vector index | `python -m hazard_gap.rag.store --extractions data/processed/extractions_<model>_<pv>.jsonl --rebuild` (about 20 min on CPU) |
+| Vector index | `python -m hazard_gap.rag.store --extractions data/processed/extractions_<model>_<pv>.jsonl --sbir --sbir-extractions data/processed/extractions_sbir_<model>_<pv>.jsonl --rebuild` (about 12 min on CPU; resumes if interrupted when run again without `--rebuild`) |
 | Ask | `python -m hazard_gap.rag.answer "<question>" [--states AZ NM] [--hazard wildfire] [--retrieve-only]` |
 
 Data sources and access dates are in [`DATA_SOURCES.md`](DATA_SOURCES.md).
