@@ -3,10 +3,18 @@
 CLI:
   python -m hazard_gap.validation.score                 # gold set vs. qwen2.5:7b prompt v3
   python -m hazard_gap.validation.score --set dev
+  python -m hazard_gap.validation.score --compare-annotator claude-opus-5-5   # reference vs human
 
 Writes a Markdown report next to the labels (data/gold/<set>_report_<model>_<prompt>.md).
 Failed extractions are scored as an empty prediction (not hazard research, no fields), so they
 count against the model rather than being dropped.
+
+Labels with ``fields="key"`` (blind human verification) have no sectors or research types, so
+those two fields are scored only on labels with ``fields="all"``.
+
+``--compare-annotator`` treats another annotator's labels (e.g. Claude's) as the predictions and
+the human labels as truth, on the items both labeled. This measures how far the LLM reference
+labels can stand in for human ones on the items no human labeled.
 """
 
 from __future__ import annotations
@@ -18,6 +26,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from .sets import GOLD_DIR, HumanLabel, labels_path, load_labels, read_jsonl
+
+# Items an LLM annotator saw a human label for before labeling (from the session log), left out
+# of annotator-vs-human comparisons because that label was not independent.
+SAW_HUMAN_LABEL = {"claude-opus-5-5": {"1644500"}}
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PREDS = PROJECT_ROOT / "data" / "processed" / "extractions_qwen2.5_7b_v3.jsonl"
@@ -91,6 +103,8 @@ def score(labels: dict[str, HumanLabel], preds: dict[str, dict | None]) -> dict:
     L = labels
     missing = [i for i in ids if not preds.get(i)]
     hz = [i for i in ids if L[i].is_hazard_research]  # human-positive items
+    full = [i for i in ids if L[i].fields == "all"]  # sectors / research types were labeled
+    full_hz = [i for i in hz if L[i].fields == "all"]
 
     primary_correct = sum(P[i]["primary_hazard"] == L[i].primary_hazard for i in hz)
     return {
@@ -111,20 +125,24 @@ def score(labels: dict[str, HumanLabel], preds: dict[str, dict | None]) -> dict:
         "hazard_types": multilabel(
             [(set(L[i].hazard_types), set(P[i]["hazard_types"])) for i in ids]
         ),
+        "n_key_only": len(ids) - len(full),
         "infrastructure_sectors": multilabel(
-            [(set(L[i].infrastructure_sectors), set(P[i]["infrastructure_sectors"])) for i in ids]
+            [(set(L[i].infrastructure_sectors), set(P[i]["infrastructure_sectors"])) for i in full]
         ),
         "research_types": multilabel(
-            [(set(L[i].research_types), set(P[i]["research_types"])) for i in ids]
+            [(set(L[i].research_types), set(P[i]["research_types"])) for i in full]
         ),
         "us_state_codes": multilabel([(set(L[i].us_state_codes), pred_states(P[i])) for i in ids]),
         # Sectors and research types on reference-positive items only: the gap analysis ignores
         # non-hazard awards, and the reference leaves these fields empty on them.
         "infrastructure_sectors_hazard": multilabel(
-            [(set(L[i].infrastructure_sectors), set(P[i]["infrastructure_sectors"])) for i in hz]
+            [
+                (set(L[i].infrastructure_sectors), set(P[i]["infrastructure_sectors"]))
+                for i in full_hz
+            ]
         ),
         "research_types_hazard": multilabel(
-            [(set(L[i].research_types), set(P[i]["research_types"])) for i in hz]
+            [(set(L[i].research_types), set(P[i]["research_types"])) for i in full_hz]
         ),
         # Location on reference-positive items only: the population the gap map uses, and
         # robust to a labeler who skipped location on non-hazard items.
@@ -155,6 +173,11 @@ def format_report(s: dict, title: str) -> str:
         f"{s['n_unsure']} marked unsure). {s['n_failed_extractions']} failed extractions, "
         "scored as empty predictions."
     )
+    if s.get("n_key_only"):
+        lines.append(
+            f"\n{s['n_key_only']} of the labels cover only the key fields (hazard research, "
+            "hazards, states), so sectors and research types are scored on the rest only."
+        )
     b = s["is_hazard_research"]
     p = s["primary_hazard"]
     lines += [
@@ -172,6 +195,8 @@ def format_report(s: dict, title: str) -> str:
         ("us_state_codes", "U.S. states"),
     ]:
         m = s[key]
+        if not m["n"]:
+            continue  # not labeled (key-field labels only)
         lines.append(
             f"| {name} | micro P / R / F1 | {_pct(m['micro']['precision'])} / "
             f"{_pct(m['micro']['recall'])} / {_pct(m['micro']['f1'])} | |"
@@ -187,7 +212,7 @@ def format_report(s: dict, title: str) -> str:
         ("infrastructure_sectors_hazard", "Sectors"),
         ("research_types_hazard", "Research types"),
     ]:
-        if key not in s:  # reports saved before these rows existed
+        if key not in s or not s[key]["n"]:  # older reports, or key-field labels only
             continue
         m = s[key]
         lines.append(
@@ -207,10 +232,34 @@ def format_report(s: dict, title: str) -> str:
         ("hazard_types", "Hazard type"),
         ("research_types", "Research type"),
     ]:
+        if not s[key]["n"]:
+            continue
         lines += ["", f"## Per-class: {name}", "", "| Class | Precision | Recall | TP | FP | FN |", "|---|---|---|---|---|---|"]  # fmt: skip
         for c, v in s[key]["per_class"].items():
             lines.append(f"| {c} | {_pct(v['precision'])} | {_pct(v['recall'])} | {v['tp']} | {v['fp']} | {v['fn']} |")  # fmt: skip
     return "\n".join(lines) + "\n"
+
+
+def label_as_pred(lb: HumanLabel) -> dict:
+    """An annotator's label in the extraction format, so it can be scored as a prediction."""
+    return {
+        "is_hazard_research": lb.is_hazard_research,
+        "primary_hazard": lb.primary_hazard,
+        "hazard_types": list(lb.hazard_types),
+        "infrastructure_sectors": list(lb.infrastructure_sectors),
+        "research_types": list(lb.research_types),
+        "geographic_focus": [{"us_state_codes": list(lb.us_state_codes)}],
+    }
+
+
+def compare_annotator(
+    human: dict[str, HumanLabel], other: dict[str, HumanLabel], annotator: str
+) -> tuple[dict, list[str]]:
+    """Score ``other``'s labels against human labels on shared items (minus contaminated ones)."""
+    skip = SAW_HUMAN_LABEL.get(annotator, set())
+    shared = {i: lb for i, lb in human.items() if i in other and i not in skip}
+    excluded = sorted(i for i in human if i in other and i in skip)
+    return score(shared, {i: label_as_pred(other[i]) for i in shared}), excluded
 
 
 def load_preds(path: Path) -> tuple[dict[str, dict | None], str, str]:
@@ -230,7 +279,41 @@ def main(argv: list[str] | None = None) -> None:
         default="human",
         help="whose labels to score against: human (default) or a model name, e.g. claude-opus-5-5",
     )
+    ap.add_argument(
+        "--compare-annotator",
+        metavar="NAME",
+        help="score NAME's labels (e.g. claude-opus-5-5) against the human labels instead",
+    )
     args = ap.parse_args(argv)
+
+    if args.compare_annotator:
+        human = load_labels(labels_path(args.set))
+        other = load_labels(labels_path(args.set, annotator=args.compare_annotator))
+        s, excluded = compare_annotator(human, other, args.compare_annotator)
+        if not s["n_labeled"]:
+            raise SystemExit("No items labeled by both the human and " + args.compare_annotator)
+        name = args.compare_annotator
+        note = (
+            f"> **How far the {name} reference labels match a human.** The human labeled blind "
+            f"(no model output, no {name} labels shown). Here {name}'s labels are scored as "
+            "predictions against the human labels, so these figures say how much to trust the "
+            f"agreement reports that use {name}'s labels on the items no human labeled."
+        )
+        if excluded:
+            note += (
+                f"\n>\n> Left out: {', '.join(excluded)}, because {name} saw the human label for "
+                "it before labeling."
+            )
+        report = format_report(s, f"{name} reference labels vs human labels: {args.set} set")
+        report = report.replace("\n\n", f"\n\n{note}\n\n", 1).replace(
+            "per reference label", "per human label"
+        )
+        out = GOLD_DIR / f"{args.set}_report_{name}_vs_human.md"
+        out.write_text(report, encoding="utf-8")
+        out.with_suffix(".json").write_text(json.dumps(s, indent=1, default=str), encoding="utf-8")
+        print(report)
+        print(f"Saved {out}")
+        return
 
     lpath = labels_path(args.set, annotator=args.annotator)
     labels = load_labels(lpath)
@@ -243,7 +326,7 @@ def main(argv: list[str] | None = None) -> None:
     tag = f"{model.replace(':', '_')}_{pv}"
     if args.annotator == "human":
         title = f"Extraction accuracy: {args.set} set, {model}, prompt {pv}"
-        report = format_report(s, title)
+        report = format_report(s, title).replace("per reference label", "per human label")
         out = GOLD_DIR / f"{args.set}_report_{tag}.md"
     else:
         title = f"Agreement with {args.annotator} labels: {args.set} set, {model}, prompt {pv}"

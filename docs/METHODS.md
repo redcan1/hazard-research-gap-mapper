@@ -119,6 +119,7 @@ The geocoder is not assumed to be right. `geocheck --labels gold` scores the mod
 
 - **Rules.** `docs/LABELING_GUIDE.md`, version g1. Its five borderline rules (basic geoscience, hazard as background, ecological impacts, general climate change, education) were confirmed by the project owner on 2026-12-09, before any labeling.
 - **Blind labeling.** Labels are made from the title and abstract only, never looking at the model's answer. The labeling app (`app/label.py`) never shows model output.
+- **Human verification sample** (`app/verify.py`, set up 2026-12-21). The project owner labels gold items blind (no qwen output, no Claude labels), in a fixed random order (`verify_order`, seed 2027), and only the key fields the gap map uses: hazard research, hazards and U.S. states (`fields="key"`; sector and research type are not scored on these). The target is the first 30 in that order; stopping early still leaves a random sample. Two uses: qwen's accuracy against human labels (`validation.score`), and how well Claude's reference labels match the human ones (`validation.score --compare-annotator claude-opus-5-5`), which says how far the Claude-label agreement on the full 100 can be trusted. Item 1644500 is excluded from the Claude comparison because Claude saw its human label.
 
 ### 4.2 Sets
 
@@ -282,5 +283,6 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 | Validate, geocheck, gap, compare | `python -m hazard_gap.finish` |
 | Vector index | `python -m hazard_gap.rag.store --extractions data/processed/extractions_<model>_<pv>.jsonl --sbir --sbir-extractions data/processed/extractions_sbir_<model>_<pv>.jsonl --rebuild` (about 12 min on CPU; resumes if interrupted when run again without `--rebuild`) |
 | Ask | `python -m hazard_gap.rag.answer "<question>" [--states AZ NM] [--hazard wildfire] [--retrieve-only]` |
+| Explorer app | `streamlit run src/hazard_gap/app/explore.py` (reads the outputs above; recomputes nothing) |
 
 Data sources and access dates are in [`DATA_SOURCES.md`](DATA_SOURCES.md).

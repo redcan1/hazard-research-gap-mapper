@@ -10,9 +10,9 @@
 - [ ] 4. Agent: geocoding tool, related-abstract search tool (BM25, `hazard_gap.agent.search`), audit log, and a deterministic geocoding cross-check of state tags (`hazard_gap.agent.geocheck`) built; LLM agent loop not built
 - [x] 5. RAG: Chroma store (one entry per project, chunked), hybrid vector + BM25 retrieval, qwen answers with award-ID citations checked against retrieved sources plus a place-attribution check (`hazard_gap.rag`). Spot-checked on 4 questions; no labeled QA set, so retrieval quality is unmeasured. Index rebuilt with v4 extraction metadata on 2026-12-20
 - [ ] 6. Gap analysis: state level built; counts distinct projects (awards sharing an abstract count once) with per-award counting as a sensitivity check. Run on v3 (`docs/results/gap_state_qwen2.5_7b_v3.md`); geocoder-corrected states added as a sensitivity check; run on full v4 (`docs/results/gap_state_qwen2.5_7b_v4.md`, 2026-12-19)
-- [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); no human-verified accuracy yet
-- [ ] 8. Display: Streamlit app (or Nerd Map layer)
-- [ ] 9. Write-up: methods and limitations in `docs/METHODS.md` (2026-12-17); v4 results in `docs/RESULTS.md` (2026-12-20). Open: update after human labels or a display
+- [ ] 7. Validation report: agreement of qwen v3 with Claude labels done (`data/gold/gold_report_qwen2.5_7b_v3_vs_claude-opus-5-5.md`) and v4 (`gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`); human verification app built (`app/verify.py`, 30 blind key-field labels in a fixed random order); labeling in progress, no human-verified accuracy yet
+- [x] 8. Display: Streamlit explorer app (`src/hazard_gap/app/explore.py`, 2026-12-21): gap/LISA map by hazard with click-to-select states, per-state award lists linked to NSF, Ask tab over the RAG index. Nerd Map layer later (user's decision)
+- [ ] 9. Write-up: methods and limitations in `docs/METHODS.md` (2026-12-17); v4 results in `docs/RESULTS.md` (2026-12-20). Open: update after human labels
 
 ## Key design decisions (fill in as made)
 

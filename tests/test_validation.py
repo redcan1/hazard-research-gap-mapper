@@ -122,3 +122,54 @@ def test_sectors_and_research_types_scored_on_reference_positive_items():
     assert s["research_types_hazard"]["micro"]["f1"] == pytest.approx(1.0)
     assert s["infrastructure_sectors_hazard"]["n"] == 1
     assert "Research types, reference-positive items (n=1)" in sc.format_report(s, "t")
+
+
+def test_verify_order_is_fixed_and_independent_of_input_order():
+    ids = [str(i) for i in range(100)]
+    a = sets.verify_order(ids)
+    assert a == sets.verify_order(list(reversed(ids)))
+    assert sorted(a) == sorted(ids) and a != sorted(ids)
+
+
+def test_key_field_labels_skip_sectors_and_research_types():
+    L = {
+        "1": sets.HumanLabel(id="1", is_hazard_research=True, primary_hazard="flood",
+                             hazard_types=["flood"], us_state_codes=["TX"], fields="key"),
+        "2": sets.HumanLabel(id="2", is_hazard_research=True, primary_hazard="wildfire",
+                             hazard_types=["wildfire"], infrastructure_sectors=["power_grid"],
+                             research_types=["modeling"]),
+    }  # fmt: skip
+    pred = {"is_hazard_research": True, "primary_hazard": "flood", "hazard_types": ["flood"],
+            "infrastructure_sectors": ["water"], "research_types": ["sensing"],
+            "geographic_focus": [{"us_state_codes": ["TX"]}]}  # fmt: skip
+    s = sc.score(L, {"1": pred, "2": {**pred, "infrastructure_sectors": ["power_grid"]}})
+    assert s["n_key_only"] == 1
+    # Only item 2 counts for sectors: its power_grid is a hit, item 1's "water" is not a miss.
+    assert s["infrastructure_sectors"]["n"] == 1
+    assert s["infrastructure_sectors"]["micro"]["fp"] == 0
+    assert s["us_state_codes"]["n"] == 2
+    report = sc.format_report(sc.score({"1": L["1"]}, {"1": pred}), "t")
+    assert "Sectors" not in report and "Research type" not in report and "U.S. states" in report
+
+
+def test_compare_annotator_scores_llm_labels_against_human_and_drops_contaminated():
+    human = {
+        "1644500": sets.HumanLabel(id="1644500", is_hazard_research=True, primary_hazard="wildfire",
+                                   hazard_types=["wildfire"]),
+        "2": sets.HumanLabel(id="2", is_hazard_research=True, primary_hazard="flood",
+                             hazard_types=["flood"], us_state_codes=["LA"], fields="key"),
+        "3": sets.HumanLabel(id="3", is_hazard_research=False, fields="key"),
+        "4": sets.HumanLabel(id="4", is_hazard_research=False, fields="key"),  # Claude lacks it
+    }  # fmt: skip
+    claude = {
+        i: sets.HumanLabel(id=i, is_hazard_research=True, primary_hazard="flood",
+                           hazard_types=["flood"], us_state_codes=["LA", "MS"],
+                           annotator="claude-opus-5-5")
+        for i in ("1644500", "2", "3")
+    }  # fmt: skip
+    s, excluded = sc.compare_annotator(human, claude, "claude-opus-5-5")
+    assert excluded == ["1644500"] and s["n_labeled"] == 2
+    assert s["is_hazard_research"]["accuracy"] == 0.5  # item 3: Claude yes, human no
+    assert s["primary_hazard"]["accuracy"] == 1.0
+    m = s["us_state_codes_hazard"]["micro"]
+    assert (m["tp"], m["fp"], m["fn"]) == (1, 1, 0)

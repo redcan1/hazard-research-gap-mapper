@@ -20,7 +20,7 @@ See [docs/PLAN.md](docs/PLAN.md) for milestones and [CLAUDE.md](CLAUDE.md) for c
 
 ## Status
 
-Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built; the agent loop and the display are not. Validation labels were written by Claude, not a human, so reported scores are agreement between two LLMs, not accuracy. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
+Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built, with a Streamlit explorer app; the agent loop is not. Validation labels were written by Claude, not a human, so reported scores are agreement between two LLMs, not accuracy. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
 
 ## Setup
 
@@ -34,4 +34,12 @@ pip install -e . --no-deps
 copy .env.example .env   # optional: OLLAMA_HOST if Ollama isn't on localhost
 ```
 
-Extraction needs [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b`. Methods, caveats, and how to reproduce each step: [docs/METHODS.md](docs/METHODS.md).
+Extraction needs [Ollama](https://ollama.com) with `ollama pull qwen2.5:7b`.
+
+**Explorer app** (after `python -m hazard_gap.finish` and the RAG index build):
+
+```powershell
+.venv\Scripts\streamlit run src/hazard_gap/app/explore.py
+```
+
+A map of the gap score or LISA clusters by hazard; click a state for its numbers and the awards counted there, with links to NSF award pages and the model's place readings; an Ask tab for cited question answering (needs Ollama running; without it, retrieval only). Methods, caveats, and how to reproduce each step: [docs/METHODS.md](docs/METHODS.md).

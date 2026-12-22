@@ -4,6 +4,11 @@ Sets (stored in data/gold/, committed to git):
   dev   - the 50 awards used for prompt iteration (same draw as `extract.run --sample 50 --seed 42`)
   gold  - 100 held-out awards, never used for prompt tuning; accuracy is reported only on these
 
+Human verification (app/verify.py) labels gold items blind, in a fixed random order
+(``verify_order``, seed VERIFY_SEED), and only the key fields the gap map uses (``fields="key"``:
+hazard research, hazards, states, places). Stopping after any number of items leaves a
+random sample of the gold set.
+
 Each item snapshots the title and abstract, so the sets stay reproducible even if NSF edits text.
 
 CLI:  python -m hazard_gap.validation.sets            # create both sets (refuses to overwrite)
@@ -16,7 +21,7 @@ import json
 import random
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import get_args
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +34,9 @@ GUIDE_VERSION = "g1"  # bump with docs/LABELING_GUIDE.md
 
 DEV_SEED, DEV_SIZE = 42, 50
 GOLD_SEED, GOLD_SIZE = 2026, 100
+VERIFY_SEED, VERIFY_TARGET = 2027, 30  # order and target size for human verification
+KEY_FIELDS = ("is_hazard_research", "primary_hazard", "hazard_types", "us_state_codes",
+              "place_names")  # fmt: skip
 
 HAZARDS: list[str] = list(get_args(Hazard))
 SECTORS: list[str] = list(get_args(Sector))
@@ -52,6 +60,16 @@ class HumanLabel(BaseModel):
     # "human" for labels from the app; otherwise the model that labeled (e.g. "claude-opus-5-5").
     # Non-human labels live in their own file and their reports say so.
     annotator: str = "human"
+    # "all": every field labeled (label.py). "key": only KEY_FIELDS (verify.py); sectors and
+    # research types are left empty and must not be scored.
+    fields: Literal["all", "key"] = "all"
+
+
+def verify_order(ids: list[str], seed: int = VERIFY_SEED) -> list[str]:
+    """Fixed random order for human verification (independent of the file order)."""
+    out = sorted(ids)
+    random.Random(seed).shuffle(out)
+    return out
 
 
 def items_path(name: str, gold_dir: Path = GOLD_DIR) -> Path:
