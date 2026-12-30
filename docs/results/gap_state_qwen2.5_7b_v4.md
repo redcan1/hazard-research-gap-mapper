@@ -1,6 +1,6 @@
 # State-level research gap analysis (qwen2.5:7b, prompt v4)
 
-Generated 2026-12-20 by `python -m hazard_gap.analysis.run`. Every number below comes from that run.
+Generated 2026-12-30 by `python -m hazard_gap.analysis.run`. Every number below comes from that run.
 
 > **Not human-validated.** The extractions have been checked only by agreement with LLM-written reference labels on a 100-award gold set (see `data/gold/gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`), not against human labels. Treat these results as provisional.
 
@@ -63,6 +63,47 @@ Same project counts, compared against EAL_VALT (all 18 NRI hazards). Spearman ra
 ## Sensitivity: geocoder-corrected states
 
 States re-checked by geocoding the places the model extracted (`python -m hazard_gap.agent.geocheck`, file `data/processed/geocheck_qwen2.5_7b_v4.jsonl`). Only cities, counties, and sites are corrected; regions keep the model's states. Projects whose state set changed: 8. State-project attributions: 1,336 (main: 1,331). Spearman rank correlation of state gap scores with the main analysis: 0.999. Moran's I = 0.436 (p = 0.001). Flagged gap states: IL, MO, NJ, OH, PA, TN.
+
+## Sensitivity: NSF dollars instead of counts
+
+Each counted project's NSF dollars (`estimatedTotalAmt`, the planned total, summed over its awards; not inflation-adjusted) are split evenly across its states. 888 projects, $729M in total; median project $250k, which replaces the +1 in the gap score, and a state is flagged only if it should have at least 3 x that. The 10 largest projects hold 25% of the dollars.
+
+| Variant | Spearman vs main | vs fractional counts | Moran's I (p) | LISA low-low | Flagged gap states |
+|---|---|---|---|---|---|
+| Dollars | 0.814 | 0.810 | 0.179 (0.022) | IA, IL, MI, WI | GA, IL, MI, MO, NJ, NY, OH, PA, SC, TN |
+| Dollars, each project capped at the 95th percentile ($2.9M; 45 capped) | 0.885 | 0.891 | 0.284 (0.002) | IA, IL, KY, MO, WI | GA, IL, MO, NJ, NY, OH, PA, TN |
+
+Largest projects by dollars:
+
+| Project | Dollars | States | Title |
+|---|---|---|---|
+| 1556770 | $20.0M | VT | RII Track-1 Lake Champlain Basin Resilience to Extreme Events |
+| 2148788 | $20.0M | NV | RII Track-1: Harnessing the Data Revolution for Fire Science |
+| 2209284 | $20.0M | FL | Large-scale CoPe: Strong Coasts: Developing Solutions with Nature and People |
+| 2242802 | $20.0M | MT | Research Infrastructure: RII Track 1: Integrating Montana's Environmental Research with Smart Sensors (IMERSS) |
+| 2344533 | $20.0M | KY | RII Track-1: Climate Resilience through Multidisciplinary Big Data Learning, Prediction & Building Response Systems (CLIMBS) |
+| 2103713 | $18.9M | CA, OR, WA | Large-Scale CoPe: The Cascadia Coastlines and People Hazards Research Hub |
+| 1840870 | $16.3M | CA | Natural Hazards Engineering Research Infrastructure: Upgrade of the Large High Performance Outdoor Shake Table to Six Degrees of Freedom |
+| 2209190 | $16.2M | NC, TX | Large-scale CoPe: Coastal Hazards, Economic prosperity, and Resilience |
+| 2022469 | $15.5M | CA, TX, WA | Natural Hazards Engineering Research Infrastructure: Cyberinfrastructure (DesignSafe) 2020-2025 |
+| 2315760 | $15.0M | CO, WY | NSF Engines: Colorado - Wyoming Climate Resilience Engine |
+
+Dollars by state (all hazards), largest shortfalls first:
+
+| State | Dollars | Expected | Gap score | Flagged |
+|---|---|---|---|---|
+| Missouri | $742k | $18.8M | -2.95 | yes |
+| Wisconsin | $442k | $12.1M | -2.88 |  |
+| Illinois | $2.7M | $31.5M | -2.39 | yes |
+| Minnesota | $1.1M | $11.7M | -2.21 |  |
+| New Jersey | $1.5M | $15.1M | -2.18 | yes |
+| Tennessee | $1.4M | $14.7M | -2.18 | yes |
+| District of Columbia | $0k | $1.4M | -1.91 |  |
+| Connecticut | $734k | $6.1M | -1.87 |  |
+| Ohio | $2.3M | $14.5M | -1.74 | yes |
+| New Hampshire | $212k | $2.3M | -1.69 |  |
+| Georgia | $3.2M | $16.1M | -1.56 | yes |
+| Arkansas | $1.8M | $8.5M | -1.45 |  |
 
 ## Sensitivity: counting awards instead of projects
 

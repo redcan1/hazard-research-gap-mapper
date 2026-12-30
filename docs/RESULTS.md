@@ -8,7 +8,8 @@ Run: NSF awards starting 2015 or later, extracted by `qwen2.5:7b` (local, via Ol
 
 - **The main gap is in the Midwest and Ohio Valley.** Illinois, Missouri, Pennsylvania, New Jersey, Ohio and Tennessee each have fewer than half the NSF hazard projects their share of expected loss would predict. Illinois has 12 projects against 58 expected.
 - **The gap is regional, not scattered.** Under-researched states sit next to each other far more than chance allows (Moran's I = 0.43, p = 0.001). A contiguous block from Iowa and Wisconsin to Virginia forms a significant low-low cluster.
-- **The finding survives every check tried.** These were a different risk measure, two different counting rules, geocoder-corrected locations, and an earlier prompt version. All six states are flagged in every one; some checks add Michigan, Georgia or New York.
+- **The finding survives every check tried.** These were a different risk measure, two different counting rules, geocoder-corrected locations, an earlier prompt version, and weighting by NSF dollars instead of project counts. All six states are flagged in every one; some checks add Michigan, Georgia, New York or South Carolina. By dollars, Missouri gets $0.7M of an expected $18.8M.
+- **Dollars are lumpier than counts.** Ten projects hold a quarter of the located dollars, including four $20M EPSCoR awards that only eligible states can receive. Spatial clustering is weaker by dollars (Moran's I 0.18, p = 0.022) than by counts.
 - **The weakest link is location.** Only 45% of hazard-research projects name a U.S. state at all. Where they do, the model's states agree with the reference labels 84% of the time but miss 40% of the reference states. On a 30-award human check, every state and hazard the model named was right, but it missed about 4 in 10 of the human's states and about half the hazard tags.
 
 ![Gap score by state and LISA clusters](results/gap_state_qwen2.5_7b_v4.png)
@@ -71,8 +72,18 @@ Each check changes one choice and reruns the whole comparison.
 | Counting awards, not projects | Multi-institution projects count once per award | 0.984 | same 6 + MI |
 | Fractional counting | A project naming *k* states adds 1/*k* to each | 0.907 | same 6 + GA, MI |
 | Prompt v3 instead of v4 | Earlier, looser extraction prompt | 0.868 | v3 adds MI, NY |
+| NSF dollars | Each project's planned total, split across its states, instead of a count | 0.814 | same 6 + GA, MI, NY, SC |
+| NSF dollars, capped | As above, each project capped at the 95th percentile ($2.9M; 45 projects capped) | 0.885 | same 6 + GA, NY |
 
 Moran's I stays between 0.38 and 0.45 across the v4 checks, all with p = 0.001. The fractional check matters because 24 projects name five or more states, often a broad region like "the western U.S." expanded into a list. Those 24 supply 225 of the 1,331 state attributions.
+
+**Dollars.** The 888 counted projects have $729M in planned NSF funding (`estimatedTotalAmt`, summed over each project's awards, not inflation-adjusted). The median project is $250k; that replaces the +1 in the gap score, and a state needs at least 3 × $250k expected to be flagged. The dollar check:
+
+- **Agrees on the core finding.** Missouri ($0.7M vs $18.8M expected), Illinois ($2.7M vs $31.5M), New Jersey, Tennessee, Ohio and Pennsylvania are all flagged. Wisconsin and Minnesota have large shortfalls too ($0.4M vs $12.1M, $1.1M vs $11.7M) but sit below the top-third EAL cut, as in the count analysis.
+- **Is dominated by a few big awards.** The 10 largest projects hold 25% of the dollars. Four are $20M EPSCoR Research Infrastructure (RII Track-1) awards, to Vermont, Nevada, Montana and Kentucky; a fifth $20M award is a Coastlines and People hub in Florida. EPSCoR funding goes only to states with historically low NSF funding, so it moves dollars into some states by program design, not by hazard focus. Others are facilities, such as the NHERI shake table in California and the DesignSafe cyberinfrastructure, whose "location" is where equipment sits or where the abstract cites examples.
+- **Clusters less strongly.** Moran's I falls to 0.18 (p = 0.022), or 0.28 (p = 0.002) with the cap, against 0.43 for counts. The low-low cluster shrinks to IA, IL, MI, WI (capped: IA, IL, KY, MO, WI).
+
+Full tables: [the gap report](results/gap_state_qwen2.5_7b_v4.md#sensitivity-nsf-dollars-instead-of-counts).
 
 ## How far to trust the extraction
 
@@ -138,7 +149,7 @@ Reports: [`../data/gold/gold_report_qwen2.5_7b_v4.md`](../data/gold/gold_report_
 
 ## Limitations
 
-- **Project counts are not funding or effort.** A $50k workshop and a $5M center count the same.
+- **Project counts are not funding or effort.** A $50k workshop and a $5M center count the same in the main analysis. The dollar check addresses this, but planned award totals are themselves imperfect: they include facility and capacity-building money, aren't inflation-adjusted, and say nothing about effort from other funders.
 - **NSF plus a slice of SBIR is not all hazard research.** NOAA, USGS, FEMA, DOE labs, DoD research programs, state agencies and private work are missing. A state that looks under-researched in NSF data may be well covered by another funder.
 - **Most hazard research names no place.** 1,124 of 2,027 hazard projects (55%) are national-scope or unlocated and don't count toward any state. Those states still benefit from that work.
 - **Location means where the abstract says the work is aimed,** as read by the model. It is not the PI's institution.
@@ -149,9 +160,8 @@ Reports: [`../data/gold/gold_report_qwen2.5_7b_v4.md`](../data/gold/gold_report_
 ## What would strengthen this
 
 1. **More human labels**, ideally the remaining 70 gold items and a second labeler, to tighten the 30-item estimate and measure human–human agreement.
-2. **Funding amounts**, to weight projects by dollars as well as counts.
-3. **Other funders** (NOAA, USGS, FEMA grant programs), to test whether the Midwest gap is NSF-specific.
-4. **A reliable research-type field**, to separate loss-reduction work from basic geoscience and test the over-representation explanation.
+2. **Other funders** (NOAA, USGS, FEMA grant programs), to test whether the Midwest gap is NSF-specific.
+3. **A reliable research-type field**, to separate loss-reduction work from basic geoscience and test the over-representation explanation.
 
 ## Sources
 

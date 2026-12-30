@@ -5,7 +5,7 @@ Gap score (per state, per hazard or for all hazards):
     gap_s      = log((observed_s + 1) / (expected_s + 1))
 Negative = less research than the state's share of expected annual loss implies; positive =
 more. The +1 keeps states with zero awards or near-zero loss finite and shrinks small counts
-toward zero.
+toward zero. For dollar weights the pseudo-count is one typical project's dollars instead.
 
 Spatial clustering uses the contiguous 48 states + DC (Alaska and Hawaii have no neighbors)
 with queen contiguity, row-standardized weights, global Moran's I, and local Moran (LISA),
@@ -22,8 +22,9 @@ import pandas as pd
 NONCONTIGUOUS = {"AK", "HI"}
 
 
-def gap_table(counts: pd.Series, eal: pd.Series) -> pd.DataFrame:
-    """counts and eal share an index of state codes."""
+def gap_table(counts: pd.Series, eal: pd.Series, pseudo: float = 1.0) -> pd.DataFrame:
+    """counts and eal share an index of state codes. ``pseudo`` replaces the +1 in the gap
+    score (use a typical project's dollars when counts are dollars)."""
     eal = eal.reindex(counts.index).fillna(0.0).clip(lower=0.0)
     total_awards = counts.sum()
     total_eal = eal.sum()
@@ -38,7 +39,7 @@ def gap_table(counts: pd.Series, eal: pd.Series) -> pd.DataFrame:
             "expected": expected,
         }
     )
-    out["gap"] = np.log((out["observed"] + 1) / (out["expected"] + 1))
+    out["gap"] = np.log((out["observed"] + pseudo) / (out["expected"] + pseudo))
     return out
 
 

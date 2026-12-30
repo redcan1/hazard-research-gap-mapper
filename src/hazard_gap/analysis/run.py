@@ -1,11 +1,12 @@
 """State-level research gap analysis.
 
 CLI:  python -m hazard_gap.analysis.run [--preds data/processed/extractions_qwen2.5_7b_v3.jsonl]
-      [--count-awards]
+      [--count-awards] [--no-dollars]
 
 Counting unit: by default awards that share an identical abstract (one NSF award per institution
 in a collaborative project) count once, as one project; ``--count-awards`` counts every award.
-Per-award counting is also reported as a sensitivity check.
+Per-award counting is also reported as a sensitivity check, as is weighting by NSF dollars
+(``estimatedTotalAmt``, summed over a project's awards and split evenly across its states).
 
 Inputs (download first; see docs/DATA_SOURCES.md):
   data/raw/nri/NRI_Table_States/NRI_Table_States.csv         FEMA NRI v1.20 state table
@@ -24,12 +25,13 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from ..corpus import project_groups
 from ..extract.run import AWARDS_PATH, load_awards
 from ..validation.sets import read_jsonl
-from .coverage import award_states, collapse_to_projects, state_coverage
+from .coverage import award_states, collapse_to_projects, project_dollars, state_coverage
 from .gap import NONCONTIGUOUS, flag_gaps, gap_table, morans, queen_weights
 from .nri import HAZARD_TO_NRI, NRI_STATES_CSV, load_nri_states
 
@@ -40,6 +42,7 @@ STATES_SHP = (
 )
 RESULTS_DIR = PROJECT_ROOT / "docs" / "results"
 MIN_AWARDS_FOR_MORAN = 30  # skip spatial stats for hazards with too few located awards
+DOLLAR_CAP_PCT = 95  # capped-dollar variant: cap each project at this percentile of counted ones
 
 
 def load_states_gdf(path: Path = STATES_SHP):
@@ -55,11 +58,14 @@ def analyze(
     states_gdf,
     key_of: dict[str, str] | None = None,
     geocheck_records: list[dict] | None = None,
+    amounts: dict[str, float] | None = None,
+    titles: dict[str, str] | None = None,
 ) -> dict:
     """Main analysis counts projects (awards sharing an abstract count once) when ``key_of``
     maps award IDs to project keys; per-award counting is then kept as a sensitivity check.
     ``geocheck_records`` (output of ``agent.geocheck``) adds a sensitivity check that uses the
-    geocoder-corrected states."""
+    geocoder-corrected states. ``amounts`` (award ID -> NSF dollars) adds a dollar-weighted
+    sensitivity check; ``titles`` (award ID -> title) labels its largest projects."""
     award_counts = None
     project_stats = None
     if key_of is not None:
@@ -106,6 +112,10 @@ def analyze(
                "records_matched": sum(1 for r in geocheck_records
                                       if str(r["award_id"]) in adj)}  # fmt: skip
 
+    dollars = None
+    if amounts is not None:
+        dollars = dollar_check(rows, counts, stats, nri, w, base, frac, amounts, titles or {})
+
     per_award = None
     if award_counts is not None:
         t = gap_table(award_counts["n_all"], nri["eal_all"])
@@ -113,8 +123,44 @@ def analyze(
         per_award["rank_corr"] = float(base.rank().corr(t["gap"].rank()))
     return {"counts": counts, "stats": stats, "results": results, "sensitivity": sens,
             "fractional": frac, "per_award": per_award, "project_stats": project_stats,
-            "geocheck": geo,
+            "geocheck": geo, "dollars": dollars,
             "unit": "project" if key_of is not None else "award"}  # fmt: skip
+
+
+def dollar_check(rows, counts, stats, nri, w, base, frac, amounts, titles) -> dict:
+    """Gap score with NSF dollars in place of project counts.
+
+    Each counted project's dollars are split evenly across its states (like fractional counting,
+    so a multi-state project's dollars are not multiplied). The gap pseudo-count is the median
+    counted project's dollars, so it plays the role of "+1 project", and a state is flagged when
+    it should have at least 3 typical projects' worth. A capped variant limits each project to
+    the DOLLAR_CAP_PCT percentile, so a few $10-20M centers can't decide a state alone.
+    """
+    dol = project_dollars(rows, amounts)
+    counted = sorted({str(i) for ids in stats["award_ids_by_state"].values() for i in ids})
+    vals = np.array([dol[i] for i in counted])
+    pseudo = float(np.median(vals))
+    cap = float(np.percentile(vals, DOLLAR_CAP_PCT))
+    capped = {i: min(v, cap) for i, v in dol.items()}
+    dcounts, _ = state_coverage(rows, weights={"d_all": dol, "d_cap": capped})
+
+    def one(col: str) -> dict:
+        t = gap_table(dcounts[col], nri["eal_all"], pseudo=pseudo)
+        t["flag_gap"] = flag_gaps(t, min_expected=3 * pseudo)
+        return {"table": t, "moran": morans(t["gap"], w),
+                "rank_corr": float(base.rank().corr(t["gap"].rank())),
+                "rank_corr_frac": float(frac["table"]["gap"].rank().corr(t["gap"].rank()))}  # fmt: skip
+
+    ex = {str(r["id"]): r.get("extraction") or {} for r in rows}
+    top = sorted(counted, key=lambda i: -dol[i])[:10]
+    total = float(vals.sum())
+    return {"main": one("d_all"), "capped": one("d_cap"), "pseudo": pseudo, "cap": cap,
+            "cap_pct": DOLLAR_CAP_PCT, "n": len(counted), "total": total,
+            "n_capped": int((vals > cap).sum()),
+            "top10_share": float(sum(dol[i] for i in top) / total) if total else 0.0,
+            "top": [(i, dol[i], sorted(award_states(ex[i])), titles.get(i, "")) for i in top],
+            "missing": sum(1 for r in rows for i in r.get("project_award_ids", [r["id"]])
+                           if str(i) not in amounts)}  # fmt: skip
 
 
 def long_table(out: dict, nri: pd.DataFrame) -> pd.DataFrame:
@@ -131,6 +177,10 @@ def long_table(out: dict, nri: pd.DataFrame) -> pd.DataFrame:
 
 def _money(x: float) -> str:
     return f"${x / 1e9:.2f}B" if x >= 1e9 else f"${x / 1e6:.0f}M"
+
+
+def _money_small(x: float) -> str:
+    return f"${x / 1e6:.1f}M" if x >= 1e6 else f"${x / 1e3:.0f}k"
 
 
 def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
@@ -279,6 +329,57 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
                 f"Flagged gap states: {', '.join(gflag[gflag].index) or 'none'}."
             ),
         ]
+
+    dl = out.get("dollars")
+    if dl is not None:
+        dm, dc = dl["main"], dl["capped"]
+        capped_name = (
+            f"Dollars, each {U} capped at the {dl['cap_pct']}th percentile "
+            f"({_money_small(dl['cap'])}; {dl['n_capped']} capped)"
+        )
+        L += [
+            "",
+            "## Sensitivity: NSF dollars instead of counts",
+            "",
+            (
+                f"Each counted {U}'s NSF dollars (`estimatedTotalAmt`, the planned total, summed "
+                f"over its awards; not inflation-adjusted) are split evenly across its states. "
+                f"{dl['n']:,} {U}s, {_money(dl['total'])} in total; median {U} "
+                f"{_money_small(dl['pseudo'])}, which replaces the +1 in the gap score, and a "
+                f"state is flagged only if it should have at least 3 x that. The 10 largest "
+                f"{U}s hold {dl['top10_share']:.0%} of the dollars."
+            ),
+            "",
+            "| Variant | Spearman vs main | vs fractional counts | Moran's I (p) | LISA low-low | Flagged gap states |",
+            "|---|---|---|---|---|---|",
+        ]
+        for name, v in [("Dollars", dm), (capped_name, dc)]:
+            loc = v["moran"]["local"]
+            fl = v["table"]["flag_gap"]
+            L.append(
+                f"| {name} | {v['rank_corr']:.3f} | {v['rank_corr_frac']:.3f} | "
+                f"{v['moran']['I']:.3f} ({v['moran']['p_sim']:.3f}) | "
+                f"{', '.join(loc[loc['cluster'] == 'LL'].index) or 'none'} | "
+                f"{', '.join(fl[fl].index) or 'none'} |"
+            )
+
+        L += ["", f"Largest {U}s by dollars:", "", f"| {U.capitalize()} | Dollars | States | Title |",
+              "|---|---|---|---|"]  # fmt: skip
+        for i, d, sts, title in dl["top"]:
+            L.append(f"| {i} | {_money_small(d)} | {', '.join(sts)} | {title} |")
+        L += ["", "Dollars by state (all hazards), largest shortfalls first:", "",
+              "| State | Dollars | Expected | Gap score | Flagged |", "|---|---|---|---|---|"]  # fmt: skip
+        for code, r in dm["table"].sort_values("gap").head(12).iterrows():
+            L.append(
+                f"| {nri.loc[code, 'state']} | {_money_small(r['observed'])} | "
+                f"{_money_small(r['expected'])} | {r['gap']:+.2f} | "
+                f"{'yes' if r['flag_gap'] else ''} |"
+            )
+        if dl["missing"]:
+            L += [
+                "",
+                f"Awards with no amount in the award records (counted as $0): {dl['missing']}.",
+            ]
 
     pa = out.get("per_award")
     if pa is not None:
@@ -467,6 +568,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         "--no-geocheck", action="store_true", help="skip the geocoder sensitivity check"
     )
+    ap.add_argument("--no-dollars", action="store_true",
+                    help="skip the dollar-weighted sensitivity check")  # fmt: skip
     ap.add_argument("--count-awards", action="store_true",
                     help="count every award instead of distinct projects (old behavior)")  # fmt: skip
     args = ap.parse_args(argv)
@@ -475,7 +578,13 @@ def main(argv: list[str] | None = None) -> None:
     model, pv = rows[0]["model"], rows[0]["prompt_version"]
     nri = load_nri_states(args.nri)
     states_gdf = load_states_gdf(args.states)
-    key_of = None if args.count_awards else project_groups(load_awards(args.awards, min_year=0))
+    awards = load_awards(args.awards, min_year=0)
+    key_of = None if args.count_awards else project_groups(awards)
+    amounts = None if args.no_dollars else {
+        str(a["id"]): float(a["estimatedTotalAmt"]) for a in awards
+        if a.get("estimatedTotalAmt") not in (None, "")
+    }  # fmt: skip
+    titles = {str(a["id"]): a.get("title", "") for a in awards}
     tag = f"{model.replace(':', '_')}_{pv}"
     gpath = args.geocheck or PROJECT_ROOT / "data" / "processed" / f"geocheck_{tag}.jsonl"
     records = None
@@ -483,7 +592,8 @@ def main(argv: list[str] | None = None) -> None:
         records = read_jsonl(gpath)
     elif args.geocheck:
         raise SystemExit(f"geocheck file not found: {gpath}")
-    out = analyze(rows, nri, states_gdf, key_of=key_of, geocheck_records=records)
+    out = analyze(rows, nri, states_gdf, key_of=key_of, geocheck_records=records,
+                  amounts=amounts, titles=titles)  # fmt: skip
     if records is not None:
         out["geocheck_source"] = gpath.relative_to(PROJECT_ROOT).as_posix()
 

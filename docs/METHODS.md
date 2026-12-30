@@ -201,9 +201,12 @@ A state is **flagged** as high-risk and low-research when all three hold:
 | Fractional counting (1/*k* per state) | Do broad multi-state tags drive the result? |
 | Per-award counting | Does collapsing collaborative projects matter? |
 | Geocoder-corrected states (§3) | Do the model's location errors move the flagged states? |
+| NSF dollars instead of counts, plus a version capped at the 95th percentile | Do a few large awards, or many small ones, drive the result? |
 | Sibling-award consistency | Does the model give identical abstracts the same answer? (independent extractions only) |
 
 The report gives, for each check that reruns the gap, the Spearman rank correlation of state gap scores with the main analysis and what happens to the flagged states.
+
+**Dollar weighting** (`--no-dollars` skips it). A project's dollars are the sum of `estimatedTotalAmt` (NSF's planned total, not inflation-adjusted) over its awards, since each institution's award in a collaborative project holds its own share. Dollars are split evenly across the project's states, so a multi-state project isn't multiplied. In the gap score the +1 becomes the median counted project's dollars (one "typical project"), and a state must expect at least 3 × that to be flagged. The capped variant limits each project to the 95th percentile of counted projects, so a single $20M award can't decide a state. `fundsObligatedAmt` (obligated so far) is not used because it is partial for ongoing awards.
 
 ### 5.5 Comparing runs
 
@@ -266,7 +269,7 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 
 ## 7. Limitations
 
-1. **Count is not effort.** A project counts as 1 regardless of its funding, length or team size. Award amounts are in the data but are not used.
+1. **Count is not effort.** A project counts as 1 regardless of its funding, length or team size. The dollar check (§5.4) weights by planned NSF funding instead, but that is not effort either. It includes EPSCoR capacity-building and facility money, which is allocated by program rules rather than hazard focus.
 2. **NSF is not all research.** Mission-agency, DoD, state, private and international work is missing. A "gap" means a gap in NSF-funded work that names a place.
 3. **Most projects name no place.** Only located projects enter the map. Work aimed at "coastal communities" or "the western U.S." is invisible at state level by design. If some hazards or states are written about in placeless terms more often than others, that biases the map.
 4. **Location is what the abstract says.** A field site is not where results are applied. Basic-geoscience field sites (e.g. in Alaska, Wyoming, New Mexico, Hawaii) can make a state look well covered for loss-reduction purposes when the work there is not about reducing loss.

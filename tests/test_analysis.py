@@ -166,3 +166,23 @@ def test_compare_summary_and_paired_agreement():
     assert p["common"] == 3
     assert p["flips"][(True, True)] == 2 and p["flips"][(True, False)] == 1
     assert (p["both_hazard_located_either"], p["same_states"]) == (2, 1)
+
+
+def test_project_dollars_sum_member_awards_and_split_across_states():
+    a = row(1, ["TX", "LA"]) | {"project_award_ids": ["1", "7"]}
+    b = row(2, ["TX"])
+    amounts = {"1": 300.0, "7": 100.0, "2": 50.0}
+    dol = coverage.project_dollars([a, b], amounts)
+    assert dol == {"1": 400.0, "2": 50.0}
+    counts, _ = coverage.state_coverage([a, b], weights={"d_all": dol})
+    assert counts.loc["TX", "d_all"] == pytest.approx(250.0)
+    assert counts.loc["LA", "d_all"] == pytest.approx(200.0)
+    assert counts["d_all"].sum() == pytest.approx(450.0)
+
+
+def test_gap_table_pseudo_count_replaces_plus_one():
+    t = gap.gap_table(
+        pd.Series({"A": 0.0, "B": 1000.0}), pd.Series({"A": 1.0, "B": 1.0}), pseudo=500
+    )
+    assert t.loc["A", "gap"] == pytest.approx(math.log(500 / 1000))
+    assert t.loc["B", "gap"] == pytest.approx(math.log(1500 / 1000))

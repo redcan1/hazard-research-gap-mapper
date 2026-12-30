@@ -69,8 +69,19 @@ def collapse_to_projects(rows: Iterable[dict], key_of: dict[str, str]) -> tuple[
     return out, stats
 
 
+def project_dollars(rows: Iterable[dict], amounts: dict[str, float]) -> dict[str, float]:
+    """Row ID -> NSF dollars: the sum over the row's ``project_award_ids`` (each institution's
+    award in a collaborative project holds its own share), or the row's own award."""
+    return {
+        str(r["id"]): sum(amounts.get(str(i), 0.0) for i in r.get("project_award_ids", [r["id"]]))
+        for r in rows
+    }
+
+
 def state_coverage(
-    rows: Iterable[dict], states_override: dict[str, set[str]] | None = None
+    rows: Iterable[dict],
+    states_override: dict[str, set[str]] | None = None,
+    weights: dict[str, dict[str, float]] | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """Return (counts, stats).
 
@@ -82,11 +93,16 @@ def state_coverage(
       eal_all baseline); n_<hazard> counts awards with that hazard anywhere in hazard_types.
       w_all is fractional: an award naming k states adds 1/k to each, so it sums to the
       number of located awards (a sensitivity check against broad multi-state tags).
+      weights: column name -> {row ID: weight}, e.g. dollars. Each adds a column where a counted
+      row naming k states adds weight/k to each (fractional, like w_all); missing IDs add 0.
     stats: how many awards were seen, flagged, located, etc.
     """
     counts = pd.DataFrame(0, index=pd.Index(STATES_50_DC, name="code"),
                           columns=["n_all"] + [f"n_{h}" for h in HAZARD_TO_NRI])  # fmt: skip
     counts["w_all"] = 0.0
+    weights = weights or {}
+    for col in weights:
+        counts[col] = 0.0
     stats = {"awards": 0, "failed": 0, "hazard_research": 0, "located_us_state": 0, "counted": 0}
     award_ids: dict[str, list[str]] = {c: [] for c in STATES_50_DC}
     for r in rows:
@@ -119,6 +135,8 @@ def state_coverage(
         for s in states:
             counts.loc[s, "n_all"] += 1
             counts.loc[s, "w_all"] += 1 / len(states)
+            for col, wt in weights.items():
+                counts.loc[s, col] += wt.get(str(r["id"]), 0.0) / len(states)
             award_ids[s].append(r["id"])
             for h in hazards:
                 counts.loc[s, f"n_{h}"] += 1
