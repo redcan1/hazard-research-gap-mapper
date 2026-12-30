@@ -2,6 +2,10 @@
 
 An AI tool that reads research award abstracts about natural hazards, maps where the research is aimed, and compares that against where hazard risk is highest — surfacing places with high risk and little research.
 
+![Gap score by state and LISA clusters](docs/results/gap_state_qwen2.5_7b_v4.png)
+
+*888 NSF hazard-research projects (2015+) that name a U.S. state, vs FEMA expected annual loss. Left: gap score; red = less research than the state's share of loss. Right: significant local clusters (LL = under-researched state among under-researched neighbours). Model extractions; see [docs/RESULTS.md](docs/RESULTS.md) for validation and caveats.*
+
 ## How it works
 
 1. **Collect** award abstracts (NSF Award Search API; optionally SBIR.gov for DoD-funded work).
