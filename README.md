@@ -24,7 +24,7 @@ See [docs/PLAN.md](docs/PLAN.md) for milestones and [CLAUDE.md](CLAUDE.md) for c
 
 ## Status
 
-Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built, with a Streamlit explorer app; the agent loop is not. Validation labels on 100 awards were written by Claude, so those scores are agreement between two LLMs, not accuracy; a blind human check of 30 of them is done and reported in RESULTS.md. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
+Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built, with a Streamlit explorer app; an LLM location agent is built and scored on dev and gold but not yet run on the full corpus. Validation labels on 100 awards were written by Claude, so those scores are agreement between two LLMs, not accuracy; a blind human check of 30 of them is done and reported in RESULTS.md. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
 
 ## Setup
 

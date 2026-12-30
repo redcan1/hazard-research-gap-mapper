@@ -76,11 +76,11 @@ Status (2026-12-19): every stage below is built. The full prompt v4 extraction f
 - Each cached record stores the model tag, prompt version, a hash of the input text, the raw reply, the time taken and a UTC timestamp.
 - A cached record is reused only if the input hash still matches.
 - Awards whose title and abstract are identical to one already extracted reuse that result and are marked `copied_from`. Records copied this way are left out of consistency checks between sibling awards (§5.4).
-- The cache does **not** record the Ollama server version. Ollama updated itself from 0.40.16 (installed 2026-11-23) to 0.40.23 at an unknown date, so a long run may straddle versions.
+- Records made before 2026-12-30 do **not** store the Ollama server version. Ollama updated itself from 0.40.16 (installed 2026-11-23) to 0.40.23 and then 0.40.26 at unknown dates, so the v4 run may straddle versions. From 2026-12-30, extraction and agent records store `ollama_version` and `model_digest`, read from the server once per run.
 
 ## 3. Location checking (agentic tools)
 
-The project plan calls for an agent that geocodes named places and searches related abstracts when a hazard or place is ambiguous. The tools are built and logged. The LLM loop that would call them is not. They are used deterministically for now.
+The project plan calls for an agent that geocodes named places and searches related abstracts when a hazard or place is ambiguous. The tools below are used two ways: deterministically by the geocoder cross-check, and by an LLM tool-calling loop that re-decides locations (§3.1).
 
 **Geocoding tool** (`agent/geocode.py`)
 - Uses OpenStreetMap Nominatim, at most 1 request per second, with English names (`accept-language=en`) and up to 5 candidates per query.
@@ -91,7 +91,7 @@ The project plan calls for an agent that geocodes named places and searches rela
 - BM25 over title and abstract.
 - It never returns the award being decided on or that award's sibling awards in the same project.
 - It deliberately leaves out the awardee institution, so it cannot leak a location.
-- Built and tested; no pipeline stage uses it yet.
+- Offered to the location agent (§3.1) for places that are still ambiguous after geocoding.
 
 **Geocoder cross-check of state tags** (`agent/geocheck.py`)
 - Geocodes every place the model listed for a hazard-research project.
@@ -112,6 +112,41 @@ These rules were refined by hand-checking corrections on the partial v4 corpus. 
 - On the full v4 corpus the third rule set made 20 corrections; 5 were wrong (St. George ME x2 and St. Paul Island AK lost to OSM's "Saint" spelling, Onslow Bay NC matched a park in Sydney, the Buena Vista valley NV matched Buena Vista County IA). The fourth rule set (abbreviations, parks, conflict_unverified) makes 14 corrections, all judged correct on review. It costs one: the FL tag on a Grand Bahama project is now kept because a "Grand Bahama Lane" exists in Florida.
 
 The geocoder is not assumed to be right. `geocheck --labels gold` scores the model's states and the corrected states against the reference labels. Corrected states feed only a sensitivity check (§5.4), never the main analysis.
+
+### 3.1 Location agent (`agent/locate.py`, version a1)
+
+The human check (§4.1) showed the first pass's state tags are precise but incomplete: it misses named regions (v4 gives them no states), gives some places no state (Grand Canyon, Valles Caldera), and skips some places entirely. The agent is a second pass on **location only**, for awards the first pass flagged as hazard research. Hazard decisions are not changed.
+
+**Loop.**
+1. `qwen2.5:7b` gets the title, abstract and the first pass's places (with their states), and three tools in Ollama's function-calling format:
+   - `geocode_place` (the Nominatim tool above),
+   - `lookup_region`, a fixed hand-written table of named U.S. regions with conventional state sets (26 names, including spelling variants) (e.g. Pacific Northwest → OR, WA; New Madrid seismic zone → AR, IL, KY, MO, TN). Broad regions ("the Southwest", "the western US") deliberately return no states,
+   - `search_related_abstracts` (BM25 above).
+2. It may call tools for up to 4 rounds (12 calls at most). A prototype without a cap kept calling tools and never answered.
+3. A final call with a JSON schema and no tools returns the places and their states.
+
+**Checks in code** (the model's answer is not trusted):
+- **Evidence.** A state is kept only if something in that conversation supports it: a geocoder candidate, a region-table entry, the state's name or ", XX" postal code in the title or abstract, or the first pass. Otherwise it is dropped and recorded.
+- **Post-filter** (re-applied to cached answers, so rule changes need no GPU rerun). Drop a place if it is:
+  - a university or college, or exactly the grant's awardee (from the award record, which the model never sees). City names that are part of the awardee's name are kept: UCLA's "Los Angeles" is a real study area;
+  - a storm name: every mention follows "Hurricane", "Superstorm" etc., including lists like "hurricanes Katrina, Sandy, and Harvey" (the model had geocoded "Sandy" to New Jersey);
+  - not in the title or abstract at all (the model once invented a "Gulf Coast");
+  - **added in post-filter f2:** named only inside an institution's name ("University of New Mexico", "New Mexico Institute of Mining and Technology", "University of Notre Dame"), or the whole country given a state ("United States" → TX).
+
+Every tool call goes to the audit log. Each award's record keeps the calls, the raw final answer, every dropped state and its reason, run time, and the Ollama version and model digest. Records are cached per award, keyed by a hash of the title, abstract and first-pass places, so a stopped run resumes.
+
+**Tuning and testing.** The prompt, the round cap, the region table and the post-filter rules were developed on the 50-award **dev** set (21 items the first pass flags as hazard research), looking at each changed item. On dev, against Claude's labels, state P/R/F1 on hazard items went from 60/60/60% to 80/80/80% (exact state set 70% → 85%). These are in-sample numbers. Two region-table entries (New England, Lower Mississippi) were also chosen after seeing first-pass misses on the gold set, so gold location results for the agent are not fully held out either.
+
+**Post-gold change (f2).** The first gold run (post-filter f1) raised recall but added five false states, all from institution or national names. The f2 rules above were added **after seeing those gold errors**, at the project owner's decision, so gold numbers for f2 are not held out. Both are reported. No agent rerun was needed; f2 re-filters the cached answers. Gold, states on hazard items, P / R / F1:
+
+| Reference | First pass (v4) | Agent, f1 | Agent, f2 |
+|---|---|---|---|
+| Claude labels (62 items) | 84 / 60 / 70% | 79 / 74 / 76% | 93 / 74 / 83% |
+| Human labels (17 items) | 100 / 58 / 74% | 77 / 83 / 80% | 83 / 83 / 83% |
+
+Dev with f2: 86 / 80 / 83% (first pass 60 / 60 / 60%). The f1 reports are kept as `agent_locate_<set>_..._filter1.md`. f2 also fixes the dev wave-flume case (the agent's "Oregon" appears only in "Oregon State University"). With f2, the human-label false positives are AR and LA on a Lower Mississippi River Basin project, where the labeling guide's region rule gives AR, LA, MS and the human gave MS.
+
+**Outputs.** `extractions_<model>_<pv>a1.jsonl` is the first-pass file with `geographic_focus` replaced on agent-processed awards (scoreable with `validation.score`, usable by `analysis.run`); `agent_locations_<...>a1.jsonl` holds one record per agent run. `python -m hazard_gap.agent.locate_eval` scores first pass vs agent and lists every item whose states changed (`docs/results/agent_locate_<set>_<model>_<pv>.md`). On the full corpus the agent runs once per project (lowest award ID) and its result applies to the project's sibling awards.
 
 ## 4. Validation
 
@@ -287,6 +322,7 @@ The vector store also implements the related-abstract `Searcher` interface (§3)
 | Collect | `python -m hazard_gap.collect.nsf`; SBIR: `python -m hazard_gap.collect.sbir` |
 | Extract | `python -m hazard_gap.extract.run` (resumable; about 9 s per new extraction on a GTX 1660 Super) |
 | Validate, geocheck, gap, compare | `python -m hazard_gap.finish` |
+| Location agent | Dev: `python -m hazard_gap.agent.locate --preds data/processed/extractions_qwen2.5_7b_v4.jsonl --items data/gold/dev_items.jsonl --tag dev`; gold: `--preds data/processed/extractions_gold_qwen2.5_7b_v4.jsonl --items data/gold/gold_items.jsonl`; full corpus: `--preds data/processed/extractions_qwen2.5_7b_v4.jsonl` (resumable; about 20–30 s per project). Score with `python -m hazard_gap.agent.locate_eval --set dev\|gold --before ... --after ...` |
 | Vector index | `python -m hazard_gap.rag.store --extractions data/processed/extractions_<model>_<pv>.jsonl --sbir --sbir-extractions data/processed/extractions_sbir_<model>_<pv>.jsonl --rebuild` (about 12 min on CPU; resumes if interrupted when run again without `--rebuild`) |
 | Ask | `python -m hazard_gap.rag.answer "<question>" [--states AZ NM] [--hazard wildfire] [--retrieve-only]` |
 | Explorer app | `streamlit run src/hazard_gap/app/explore.py` (reads the outputs above; recomputes nothing) |

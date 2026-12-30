@@ -114,6 +114,7 @@ def extract_one(backend: Backend, award: dict, cache_dir: Path, retries: int = 1
         "id": award["id"],
         "model": backend.model,
         "prompt_version": PROMPT_VERSION,
+        **(getattr(backend, "runtime", None) or {}),  # Ollama version + model digest
         "input_hash": h,
         "extraction": None,
         "error": None,

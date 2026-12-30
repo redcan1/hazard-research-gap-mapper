@@ -11,7 +11,9 @@ GOOD = json.dumps(
         "hazard_types": ["wildfire"],
         "infrastructure_sectors": ["power_grid"],
         "research_types": ["modeling"],
-        "geographic_focus": [{"name": "Southern California", "level": "region", "us_state_codes": ["CA"]}],
+        "geographic_focus": [
+            {"name": "Southern California", "level": "region", "us_state_codes": ["CA"]}
+        ],
     }
 )
 
@@ -48,7 +50,9 @@ def test_state_codes_filled_from_name():
 
     assert GeoFocus(name="AK", level="state").us_state_codes == ["AK"]
     assert GeoFocus(name="Puerto Rico", level="state").us_state_codes == ["PR"]
-    assert GeoFocus(name="Gulf Coast", level="region", us_state_codes=["tx", "LA"]).us_state_codes == [
+    assert GeoFocus(
+        name="Gulf Coast", level="region", us_state_codes=["tx", "LA"]
+    ).us_state_codes == [
         "LA",
         "TX",
     ]
@@ -58,7 +62,9 @@ def test_state_codes_filled_from_name():
 def test_start_year_filter(tmp_path):
     p = tmp_path / "a.jsonl"
     p.write_text(
-        "\n".join(json.dumps(award(str(i), s)) for i, s in enumerate(["05/01/2014", "05/01/2015", ""]))
+        "\n".join(
+            json.dumps(award(str(i), s)) for i, s in enumerate(["05/01/2014", "05/01/2015", ""])
+        )
         + "\n",
         encoding="utf-8",
     )
@@ -112,7 +118,11 @@ def test_request_errors_do_not_crash_and_abort_after_streak(tmp_path):
     backend = Down()
     awards = [award(str(i)) for i in range(10)]
     s = runmod.run(
-        backend, awards, cache_root=tmp_path / "c", out_dir=tmp_path / "o", max_consecutive_failures=3
+        backend,
+        awards,
+        cache_root=tmp_path / "c",
+        out_dir=tmp_path / "o",
+        max_consecutive_failures=3,
     )
     assert s["aborted"] is True
     assert s["new_this_run"] == 3 and s["failed"] == 3 and s["remaining"] == 10
@@ -191,7 +201,9 @@ def test_identical_inputs_reuse_one_extraction(tmp_path):
     backend = FakeBackend([GOOD, GOOD])
     s = runmod.run(backend, awards, cache_root=tmp_path / "c", out_dir=tmp_path / "o")
     assert backend.calls == 2 and s["copied_identical_input"] == 1 and s["ok"] == 3
-    rows = [json.loads(x) for x in (tmp_path / "o").glob("*.jsonl").__next__().read_text().splitlines()]
+    rows = [
+        json.loads(x) for x in (tmp_path / "o").glob("*.jsonl").__next__().read_text().splitlines()
+    ]
     copy = next(r for r in rows if r["id"] == "2")
     assert copy["copied_from"] == "1" and copy["extraction"] == rows[0]["extraction"]
 
@@ -214,5 +226,40 @@ def test_out_tag_names_a_separate_output_file(tmp_path):
     backend = FakeBackend([GOOD])
     s = runmod.run(backend, [award("sbir-abc123")], cache_root=tmp_path / "c",
                    out_dir=tmp_path / "o", out_tag="sbir")  # fmt: skip
-    assert s["output"].endswith(f"extractions_sbir_{runmod.slug(backend.model)}_{runmod.PROMPT_VERSION}.jsonl")
+    assert s["output"].endswith(
+        f"extractions_sbir_{runmod.slug(backend.model)}_{runmod.PROMPT_VERSION}.jsonl"
+    )
     assert any((tmp_path / "c").rglob("sbir-abc123.json"))
+
+
+def test_ollama_runtime_reads_version_and_digest_and_survives_errors():
+    import requests
+
+    from hazard_gap.extract.backends import ollama_runtime
+
+    class Resp:
+        def __init__(self, data):
+            self.data = data
+
+        def json(self):
+            return self.data
+
+    class Session:
+        def get(self, url, timeout):
+            if url.endswith("/api/version"):
+                return Resp({"version": "0.40.26"})
+            return Resp({"models": [{"name": "qwen2.5:7b", "digest": "845dbda0"}]})
+
+    class Down:
+        def get(self, url, timeout):
+            raise requests.ConnectionError("down")
+
+    assert ollama_runtime("h", "qwen2.5:7b", Session()) == {
+        "ollama_version": "0.40.26",
+        "model_digest": "845dbda0",
+    }
+    assert ollama_runtime("h", "other:1b", Session())["model_digest"] is None
+    assert ollama_runtime("h", "qwen2.5:7b", Down()) == {
+        "ollama_version": None,
+        "model_digest": None,
+    }
