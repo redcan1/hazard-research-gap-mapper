@@ -173,3 +173,13 @@ def test_compare_annotator_scores_llm_labels_against_human_and_drops_contaminate
     assert s["primary_hazard"]["accuracy"] == 1.0
     m = s["us_state_codes_hazard"]["micro"]
     assert (m["tp"], m["fp"], m["fn"]) == (1, 1, 0)
+
+
+def test_recheck_note_lists_revised_labels():
+    HumanLabel, recheck_note = sets.HumanLabel, sc.recheck_note
+
+    a = HumanLabel(id="1", is_hazard_research=False, notes="x [Rechecked 2026-12-30 ...]")
+    b = HumanLabel(id="2", is_hazard_research=True, primary_hazard="flood", hazard_types=["flood"])
+    assert recheck_note({"2": b}) == ""
+    note = recheck_note({"1": a, "2": b})
+    assert "1 label(s)" in note and ": 1." in note

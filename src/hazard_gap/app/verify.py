@@ -8,6 +8,10 @@ are ever shown, so the human label is independent of both. Only the fields the g
 asked: is it hazard research, which hazards, which U.S. states. Labels go to
 data/gold/gold_labels.jsonl with ``fields="key"`` on every save.
 
+Recheck mode: open http://localhost:8502/?recheck=ID1,ID2,... to revisit only those items
+(prefilled with the earlier label). Saving appends a "[Rechecked ...]" note with the earlier
+answer, so changes made after learning of a disagreement stay auditable.
+
 Score afterwards:
   python -m hazard_gap.validation.score --preds data/processed/extractions_gold_qwen2.5_7b_v4.jsonl
   python -m hazard_gap.validation.score --compare-annotator claude-opus-5-5
@@ -15,8 +19,12 @@ Score afterwards:
 
 from __future__ import annotations
 
+from datetime import date
+
 import streamlit as st
 
+from hazard_gap.extract.schema import US_STATES
+from hazard_gap.validation.score import RECHECK_TAG
 from hazard_gap.validation.sets import (
     GUIDE_VERSION,
     HAZARDS,
@@ -40,14 +48,52 @@ if not items:
 order = verify_order(list(items))
 lpath = labels_path("gold")
 labels = load_labels(lpath)
-queue = order[:VERIFY_TARGET]
-done = [i for i in queue if i in labels]
+recheck = [i for i in st.query_params.get("recheck", "").split(",") if i in labels]
+if recheck:
+    queue = [i for i in order if i in set(recheck)]
+    done = [i for i in queue if RECHECK_TAG in labels[i].notes]
+else:
+    queue = order[:VERIFY_TARGET]
+    done = [i for i in queue if i in labels]
 
-if "pos" not in st.session_state:
-    st.session_state.pos = next((n for n, i in enumerate(queue) if i not in labels), 0)
+_NAMES = {
+    code: name.title().replace(" Of ", " of ").replace("Us ", "U.S. ")
+    for name, code in US_STATES.items()
+}
+
+
+def state_label(code: str) -> str:
+    """Show the name next to the code; bare codes led to slips (AR for AZ, MI for MS)."""
+    return f"{code} — {_NAMES[code]}" if code in _NAMES else code
+
+
+def is_done(i: str) -> bool:
+    return i in done if not recheck else RECHECK_TAG in labels[i].notes
+
+
+def first_open(default: int) -> int:
+    return next((n for n, i in enumerate(queue) if not is_done(i)), default)
+
+
+def old_answer(lab: HumanLabel) -> str:
+    if not lab.is_hazard_research:
+        return "no"
+    return f"yes, {', '.join(lab.hazard_types)}"
+
+
+if st.session_state.get("mode") != bool(recheck):
+    st.session_state.mode = bool(recheck)
+    st.session_state.pos = first_open(0)
 
 with st.sidebar:
-    st.progress(len(done) / len(queue), text=f"{len(done)} / {len(queue)} labeled")
+    noun = "rechecked" if recheck else "labeled"
+    st.progress(len(done) / len(queue), text=f"{len(done)} / {len(queue)} {noun}")
+    if recheck:
+        st.info(
+            "**Recheck mode.** On these items your hazard-research answer differed from the "
+            "model labels. Reread each abstract against the rules below and keep or change "
+            "your answer; both are fine. Your earlier answer is recorded in the notes."
+        )
     st.caption(
         "Items come in a fixed random order, so stopping early still leaves a random sample. "
         "Please label them in order and don't skip ones that are hard; tick Unsure instead."
@@ -68,19 +114,26 @@ with st.sidebar:
   Foreign places go in place names only.
 """
     )
-    if st.button("Next unlabeled"):
-        st.session_state.pos = next(
-            (n for n, i in enumerate(queue) if i not in labels), st.session_state.pos
-        )
+    if st.button("Next unrechecked" if recheck else "Next unlabeled"):
+        st.session_state.pos = first_open(st.session_state.pos)
         st.rerun()
 
-pos = st.session_state.pos
+
+def recheck_note(notes: str, prev: HumanLabel | None) -> str:
+    if not recheck or prev is None or RECHECK_TAG in notes:
+        return notes
+    tag = (f"{RECHECK_TAG} {date.today().isoformat()} after being told the hazard-research "
+           f"answer differed from the model labels; before: {old_answer(prev)}]")  # fmt: skip
+    return f"{notes} {tag}".strip()
+
+
+pos = min(st.session_state.pos, len(queue) - 1)
 aid = queue[pos]
 item = items[aid]
 existing = labels.get(aid)
 st.markdown(
     f"**Item {pos + 1} of {len(queue)}** · award {aid} · "
-    + ("✅ labeled" if existing else "⬜ not labeled")
+    + (("✅ " + noun) if is_done(aid) else ("⬜ not " + noun))
 )
 st.subheader(item["title"])
 left, right = st.columns([3, 2], gap="large")
@@ -104,7 +157,7 @@ with right:
         hazards = st.multiselect("Other hazards it substantially addresses", HAZARDS,
                                  default=[h for h in d.hazard_types if h != d.primary_hazard])  # fmt: skip
         states = st.multiselect("U.S. states the work is aimed at", STATE_CODES,
-                                default=d.us_state_codes)  # fmt: skip
+                                default=d.us_state_codes, format_func=state_label)  # fmt: skip
         places = st.text_input("Place names as written (optional)", ", ".join(d.place_names))
         unsure = st.checkbox("Unsure", value=d.unsure)
         notes = st.text_input("Notes (optional)", d.notes)
@@ -132,14 +185,16 @@ with right:
                     us_state_codes=states,
                     place_names=[x.strip() for x in places.split(",") if x.strip()],
                     unsure=unsure,
-                    notes=notes.strip(),
+                    notes=recheck_note(notes.strip(), existing),
                     fields="key",
                 ),
             )
             labels = load_labels(lpath)
-            st.session_state.pos = next(
-                (n for n, i in enumerate(queue) if i not in labels), min(pos + 1, len(queue) - 1)
-            )
+            if recheck:
+                done = [i for i in queue if RECHECK_TAG in labels[i].notes]
+            else:
+                done = [i for i in queue if i in labels]
+            st.session_state.pos = first_open(min(pos + 1, len(queue) - 1))
             st.rerun()
 
     c1, c2 = st.columns(2)
@@ -150,7 +205,9 @@ with right:
         st.session_state.pos = pos + 1
         st.rerun()
 
-if len(done) == len(queue):
+if recheck and len(done) == len(queue):
+    st.success(f"All {len(queue)} items rechecked. Tell Claude you're done.")
+elif not recheck and len(done) == len(queue):
     st.success(
         f"All {len(queue)} items labeled. Tell Claude you're done, or score them with "
         "`python -m hazard_gap.validation.score --preds "

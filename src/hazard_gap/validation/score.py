@@ -31,6 +31,23 @@ from .sets import GOLD_DIR, HumanLabel, labels_path, load_labels, read_jsonl
 # of annotator-vs-human comparisons because that label was not independent.
 SAW_HUMAN_LABEL = {"claude-opus-5-5": {"1644500"}}
 
+# Marker the verify app's recheck mode appends to a label's notes when it is re-saved.
+RECHECK_TAG = "[Rechecked"
+
+
+def recheck_note(labels: dict[str, HumanLabel]) -> str:
+    """Report caveat for human labels revised after the labeler learned of a disagreement."""
+    ids = sorted(i for i, lb in labels.items() if RECHECK_TAG in lb.notes)
+    if not ids:
+        return ""
+    return (
+        f"> **Rechecked labels.** {len(ids)} label(s) were revisited after the labeler was told "
+        "the hazard-research answer differed from the model labels: "
+        f"{', '.join(ids)}. Each label's notes give the earlier answer. Revisions made with that "
+        "knowledge can only move labels toward the models, so these figures lean optimistic."
+    )
+
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PREDS = PROJECT_ROOT / "data" / "processed" / "extractions_qwen2.5_7b_v3.jsonl"
 
@@ -308,6 +325,8 @@ def main(argv: list[str] | None = None) -> None:
         report = report.replace("\n\n", f"\n\n{note}\n\n", 1).replace(
             "per reference label", "per human label"
         )
+        if rn := recheck_note({i: human[i] for i in human if i in other}):
+            report = report.replace(note, f"{note}\n\n{rn}", 1)
         out = GOLD_DIR / f"{args.set}_report_{name}_vs_human.md"
         out.write_text(report, encoding="utf-8")
         out.with_suffix(".json").write_text(json.dumps(s, indent=1, default=str), encoding="utf-8")
@@ -327,6 +346,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.annotator == "human":
         title = f"Extraction accuracy: {args.set} set, {model}, prompt {pv}"
         report = format_report(s, title).replace("per reference label", "per human label")
+        if rn := recheck_note(labels):
+            report = report.replace("\n\n", f"\n\n{rn}\n\n", 1)
         out = GOLD_DIR / f"{args.set}_report_{tag}.md"
     else:
         title = f"Agreement with {args.annotator} labels: {args.set} set, {model}, prompt {pv}"

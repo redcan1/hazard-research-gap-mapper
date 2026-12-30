@@ -16,11 +16,11 @@ See [docs/PLAN.md](docs/PLAN.md) for milestones and [CLAUDE.md](CLAUDE.md) for c
 
 ## Results
 
-**[docs/RESULTS.md](docs/RESULTS.md)**: high-loss Midwest and Ohio Valley states (IL, MO, PA, NJ, OH, TN) have under half the NSF hazard research their share of expected loss predicts, and the gap clusters spatially (Moran's I 0.43, p = 0.001). Labels are checked only against LLM-written references, so read the caveats there.
+**[docs/RESULTS.md](docs/RESULTS.md)**: high-loss Midwest and Ohio Valley states (IL, MO, PA, NJ, OH, TN) have under half the NSF hazard research their share of expected loss predicts, and the gap clusters spatially (Moran's I 0.43, p = 0.001). Labels are checked against LLM-written references on 100 awards and against a human on 30; the model's hazard and state tags were right whenever given but miss many, so read the caveats there.
 
 ## Status
 
-Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built, with a Streamlit explorer app; the agent loop is not. Validation labels were written by Claude, not a human, so reported scores are agreement between two LLMs, not accuracy. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
+Collection, extraction, validation against reference labels, the geocoding cross-check, the state-level gap analysis, and question answering with cited award IDs (RAG) are built, with a Streamlit explorer app; the agent loop is not. Validation labels on 100 awards were written by Claude, so those scores are agreement between two LLMs, not accuracy; a blind human check of 30 of them is done and reported in RESULTS.md. Progress is tracked in [docs/PLAN.md](docs/PLAN.md); results are in [docs/results/](docs/results/).
 
 ## Setup
 
