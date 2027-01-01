@@ -8,7 +8,7 @@ Run: NSF awards starting 2015 or later, extracted by `qwen2.5:7b` (local, via Ol
 
 - **The main gap is in the Midwest and Ohio Valley.** Illinois, Missouri, Pennsylvania, New Jersey, Ohio and Tennessee each have fewer than half the NSF hazard projects their share of expected loss would predict. Illinois has 12 projects against 58 expected.
 - **The gap is regional, not scattered.** Under-researched states sit next to each other far more than chance allows (Moran's I = 0.43, p = 0.001). A contiguous block from Iowa and Wisconsin to Virginia forms a significant low-low cluster.
-- **The finding survives every check tried.** These were a different risk measure, two different counting rules, geocoder-corrected locations, an earlier prompt version, and weighting by NSF dollars instead of project counts. All six states are flagged in every one; some checks add Michigan, Georgia, New York or South Carolina. By dollars, Missouri gets $0.7M of an expected $18.8M.
+- **The finding survives every check tried.** These were a different risk measure, two different counting rules, geocoder-corrected locations, an earlier prompt version, re-deriving every state with a tool-using location agent, and weighting by NSF dollars instead of project counts. All six states are flagged in every one; some checks add Michigan, Georgia, New York or South Carolina. By dollars, Missouri gets $0.7M of an expected $18.8M.
 - **Dollars are lumpier than counts.** Ten projects hold a quarter of the located dollars, including four $20M EPSCoR awards that only eligible states can receive. Spatial clustering is weaker by dollars (Moran's I 0.18, p = 0.022) than by counts.
 - **The weakest link is location.** Only 45% of hazard-research projects name a U.S. state at all. Where they do, the model's states agree with the reference labels 84% of the time but miss 40% of the reference states. On a 30-award human check, every state and hazard the model named was right, but it missed about 4 in 10 of the human's states and about half the hazard tags.
 
@@ -72,6 +72,7 @@ Each check changes one choice and reruns the whole comparison.
 | Counting awards, not projects | Multi-institution projects count once per award | 0.984 | same 6 + MI |
 | Fractional counting | A project naming *k* states adds 1/*k* to each | 0.907 | same 6 + GA, MI |
 | Prompt v3 instead of v4 | Earlier, looser extraction prompt | 0.868 | v3 adds MI, NY |
+| Location agent (a1, filter f3) | A second, tool-using pass re-derives each hazard project's states ([below](#location-agent-check)); 933 projects counted | 0.936 | same 6 + MI |
 | NSF dollars | Each project's planned total, split across its states, instead of a count | 0.814 | same 6 + GA, MI, NY, SC |
 | NSF dollars, capped | As above, each project capped at the 95th percentile ($2.9M; 45 projects capped) | 0.885 | same 6 + GA, NY |
 
@@ -137,6 +138,19 @@ What this adds:
 
 Reports: [`../data/gold/gold_report_qwen2.5_7b_v4.md`](../data/gold/gold_report_qwen2.5_7b_v4.md) and [`../data/gold/gold_report_claude-opus-5-5_vs_human.md`](../data/gold/gold_report_claude-opus-5-5_vs_human.md) (after recheck). The "before" column was computed from the first-pass labels with the five state codes corrected.
 
+### Location agent check
+
+Because location is the weakest link, a second pass re-derived the states of all 2,032 hazard projects (one per project; [METHODS.md §3.1](METHODS.md)). The same model gets tools: a geocoder, a table of 26 named regions, and a search over related abstracts. It can only keep a state that the abstract, the first pass or a tool result supports, and code then drops universities, storm names, places named only inside an institution's name, and places the abstract never mentions. 2,031 projects finished; one fails on every try (the model lists every state for "agricultural sector" and runs out of output) and keeps its first-pass result of no state.
+
+| U.S. states on hazard items (micro P / R / F1) | First pass (v4) | With the agent |
+|---|---|---|
+| vs Claude labels (62 items) | 84% / 60% / 70% | 93% / 74% / 83% |
+| vs human labels (17 items, after recheck) | 100% / 58% / 74% | 83% / 83% / 83% |
+
+The agent finds more of the places, at some cost in precision against the human. **These gold numbers are not fully held out:** the post-filter's second version (f2) was written after seeing the agent's errors on these 100 items. A third version (f3) came from reading the full-corpus output: it ignores diacritics when matching names ("Kīlauea") and keeps a state when the model drops an unnamed sub-place but the abstract names the state ("Colorado's floods" with counties the abstract doesn't list). f3 changed no dev or gold result.
+
+On the full corpus the agent changes the states of 264 projects and locates 948 instead of 903. The gap result barely moves: the same six states are flagged, Michigan joins them (it was already flagged by the per-award, fractional and dollar checks), Missouri drops to 6 projects against 34.0 expected, and the low-low cluster is the same eleven states (Moran's I 0.404, p = 0.001). Rank correlation with the main run is 0.936; 75% of projects that either run locates get the same states. Spot checks of the changes found mostly real fixes (Juneau, Alaska picked up; "northwestern U.S." no longer expanded into nine states; San Juan, Argentina no longer tagged Colorado). Errors remain: an Antarctic project picks up Texas and Georgia from where the team gives school talks. The main results stay on the v4 first pass because its gold numbers are cleaner to interpret; the agent run is a robustness check.
+
 **Geocoding check.** Every named city, county and site was looked up in OpenStreetMap (Nominatim). Of 749 such places, 63% agree with the model's state, 23% weren't found, and 14 corrections were applied, all of which look right on review. An earlier version of the checker made 20 corrections, 5 of them wrong. In each case the geocoder matched a same-name place elsewhere ("St. George" in Utah instead of Maine), and the checker was fixed. See [METHODS.md §3](METHODS.md).
 
 ## SBIR and search
@@ -166,6 +180,7 @@ Reports: [`../data/gold/gold_report_qwen2.5_7b_v4.md`](../data/gold/gold_report_
 ## Sources
 
 - **Gap report:** [`results/gap_state_qwen2.5_7b_v4.md`](results/gap_state_qwen2.5_7b_v4.md)
+- **Location agent:** [`results/gap_state_qwen2.5_7b_v4a1.md`](results/gap_state_qwen2.5_7b_v4a1.md), [`results/compare_qwen2.5_7b_v4_vs_qwen2.5_7b_v4a1.md`](results/compare_qwen2.5_7b_v4_vs_qwen2.5_7b_v4a1.md), [`results/agent_locate_gold_qwen2.5_7b_v4a1.md`](results/agent_locate_gold_qwen2.5_7b_v4a1.md)
 - **v3 vs v4 comparison:** [`results/compare_qwen2.5_7b_v3_vs_qwen2.5_7b_v4.md`](results/compare_qwen2.5_7b_v3_vs_qwen2.5_7b_v4.md)
 - **Geocoding check:** [`results/geocheck_qwen2.5_7b_v4.md`](results/geocheck_qwen2.5_7b_v4.md)
 - **Agreement reports:** [`../data/gold/gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md`](../data/gold/gold_report_qwen2.5_7b_v4_vs_claude-opus-5-5.md) (held-out) and `dev_report_…` (tuning set); human check: [`gold_report_qwen2.5_7b_v4.md`](../data/gold/gold_report_qwen2.5_7b_v4.md), [`gold_report_claude-opus-5-5_vs_human.md`](../data/gold/gold_report_claude-opus-5-5_vs_human.md)

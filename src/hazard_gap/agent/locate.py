@@ -42,6 +42,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -242,8 +243,14 @@ _INSTITUTION = re.compile(
 _FILLER = {"the", "of", "and", "region", "area", "us", "u", "s", "usa", "state", "county", "city"}
 
 
+def _fold(s: str) -> str:
+    """Drop diacritics and modifier letters ("Kīlauea" -> "Kilauea", "Kaʻū" -> "Kau")."""
+    d = unicodedata.normalize("NFKD", s)
+    return "".join(ch for ch in d if unicodedata.category(ch) not in ("Mn", "Lm"))
+
+
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s.lower())).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", _fold(s).lower())).strip()
 
 
 def is_institution(name: str, awardee: str | None = None) -> bool:
@@ -294,6 +301,32 @@ def only_in_institution_names(name: str, text: str) -> bool:
     )
 
 
+_STATE_NAME = {code: name for name, code in US_STATES.items()}
+_NOT_WA = re.compile(r"^,?\s*D\.?\s?C\b")
+# "Mississippi River", "the Mississippi, Ohio, and Illinois Rivers", "Mississippi/Atchafalaya"
+_FEATURE_AFTER = re.compile(
+    r"^(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)[A-Z][a-z]+)*\s+"
+    r"(?:Rivers?|Deltas?|River Valley|Valley|Basins?|Embayment|Sound|Bight|Plume)\b|^\s*/"
+)
+
+
+def state_named(code: str, text: str) -> bool:
+    """The state's full name appears in the text at least once outside an institution's name
+    ("floods in Colorado" counts; "Colorado State University" does not; "Washington, DC" is not
+    Washington state; "the Mississippi River" is not the state)."""
+    name = _STATE_NAME.get(code)
+    if not name:
+        return False
+    for m in re.finditer(rf"\b{re.escape(name)}\b", text, re.IGNORECASE):
+        after = text[m.end() : m.end() + 60]
+        if (code == "WA" and _NOT_WA.match(after)) or _FEATURE_AFTER.match(after):
+            continue
+        if not (_INST_BEFORE.search(text[max(0, m.start() - 40) : m.start()])
+                or _INST_AFTER.match(after)):  # fmt: skip
+            return True
+    return False
+
+
 def postfilter(rec: dict, text: str, awardee: str | None) -> dict:
     """Drop institution, storm-name and invented places from an ok record. Idempotent: works
     from ``places_raw``, so it can be re-applied to cached records after a rule change."""
@@ -313,6 +346,16 @@ def postfilter(rec: dict, text: str, awardee: str | None) -> dict:
         else:
             dropped += [{"place": p["name"], "code": c, "reason": reason}
                         for c in p["us_state_codes"] or [None]]  # fmt: skip
+    # f3: a place the text doesn't name (e.g. counties the model added) still tells us its state
+    # when the text names that state outside an institution name ("Colorado's floods").
+    have = {c for p in kept for c in p["us_state_codes"]}
+    for d in dropped:
+        c = d["code"]
+        if d["reason"] == "not in abstract" and c and c not in have and state_named(c, text):
+            kept.append({"name": _STATE_NAME[c].title(), "level": "state", "us_state_codes": [c],
+                         "kept_state_of": d["place"]})  # fmt: skip
+            d["state_kept"] = True
+            have.add(c)
     rec.update(places_raw=raw, places=kept, dropped=dropped, postfilter=POSTFILTER_VERSION,
                states=sorted({c for p in kept for c in p["us_state_codes"]}))  # fmt: skip
     return rec
@@ -322,7 +365,10 @@ EVIDENCE_REASONS = ("no supporting evidence", "not a U.S. code")
 # f1: university names, storm names, places not in the text (tuned on dev).
 # f2: + places named only inside institution names, + "United States" given a state. Added after
 #     seeing the agent's gold-set errors, so gold results for f2 are not held out.
-POSTFILTER_VERSION = "f2"
+# f3: + diacritic-insensitive name matching ("Kīlauea"), + a place dropped as "not in abstract"
+#     keeps its state when the text names that state outside an institution name. Added after
+#     reading the full-corpus run's lost states (not gold items); gold is rescored, not tuned.
+POSTFILTER_VERSION = "f3"
 
 
 @dataclass

@@ -198,3 +198,24 @@ def test_postfilter_drops_places_named_only_in_institutions_and_national_states(
         ("California", "institution name"),
         ("United States", "national"),
     }
+
+
+def test_postfilter_f3_diacritics_and_kept_state():
+    assert lc.in_text("Kīlauea", "fault friction at Kilauea Volcano, Hawaii")
+    assert lc.in_text("Kaʻū", "the Kau district")
+    assert lc.state_named("CO", "Community Recovery and Colorado's Extreme Floods of 2013")
+    assert not lc.state_named("CO", "students at Colorado State University")
+    assert not lc.state_named("WA", "a workshop in Washington, D.C.")
+    assert not lc.state_named("IL", "floodplains of the Mississippi, Ohio, and Illinois Rivers")
+    assert not lc.state_named("MS", "the Mississippi/Atchafalaya plume")
+    assert lc.state_named("MS", "the Mississippi River and coastal Mississippi")
+    text = "Colorado's floods of 2013; partners at Oregon State University."
+    raw = [
+        {"name": "Boulder County", "level": "county", "us_state_codes": ["CO"]},
+        {"name": "Weld County", "level": "county", "us_state_codes": ["CO"]},
+        {"name": "Corvallis", "level": "city", "us_state_codes": ["OR"]},
+    ]
+    out = lc.postfilter({"ok": True, "places": raw, "dropped": [], "states": []}, text, None)
+    assert out["states"] == ["CO"]  # OR is named only inside an institution name
+    assert [p["kept_state_of"] for p in out["places"]] == ["Boulder County"]
+    assert lc.postfilter(out, text, None) == out  # idempotent
