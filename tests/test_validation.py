@@ -183,3 +183,17 @@ def test_recheck_note_lists_revised_labels():
     assert recheck_note({"2": b}) == ""
     note = recheck_note({"1": a, "2": b})
     assert "1 label(s)" in note and ": 1." in note
+
+
+def test_draw_test_samples_projects_outside_excluded_ones():
+    awards = [
+        {"id": "1", "title": "A", "abstractText": "same text"},
+        {"id": "2", "title": "A", "abstractText": "same text"},  # sibling of 1
+        {"id": "3", "title": "B", "abstractText": "other"},
+        {"id": "4", "title": "C", "abstractText": "third"},
+        {"id": "5", "title": "D", "abstractText": "fourth"},
+    ]
+    out = sets.draw_test(awards, exclude_ids={"2"}, seed=0, size=3)
+    assert sorted(a["id"] for a in out) == ["3", "4", "5"]  # project {1, 2} excluded via sibling
+    again = sets.draw_test(list(reversed(awards)), exclude_ids={"2"}, seed=0, size=3)
+    assert [a["id"] for a in again] == [a["id"] for a in out]  # independent of input order

@@ -69,6 +69,8 @@ tests/
 - **Geographic unit: state** (50 + DC), chosen by the user on 2026-12-14. County-level isn't supported by the extracted locations.
 - **Gold labels written by Claude, not a human** (user's choice on 2026-12-15, because hand-labeling took too long). `data/gold/gold_labels_claude-opus-5-5.jsonl` (annotator field `claude-opus-5-5`). Results against them are **agreement between two LLMs**, never "accuracy"; every write-up must say so. Human labels stay in `gold_labels.jsonl` (1 so far) and score with the default `--annotator human`.
 
+- **Test set (locked 2027-01-01):** `data/gold/test_items.jsonl`, 100 projects (seed 2028, one award per project, no project shared with dev or gold), drawn without looking at any model output. It is for a human-only held-out check of the **frozen** pipeline. Never open these items, their model output or their labels while changing prompts, filters or rules, and Claude does not label them. Finish pending extraction changes before scoring on it.
+
 ## Open questions (ask the user, don't guess)
 
 - None open. (Display: Streamlit app now, Nerd Map layer later, user's decision 2026-12-21.)

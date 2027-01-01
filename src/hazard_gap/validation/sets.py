@@ -3,6 +3,10 @@
 Sets (stored in data/gold/, committed to git):
   dev   - the 50 awards used for prompt iteration (same draw as `extract.run --sample 50 --seed 42`)
   gold  - 100 held-out awards, never used for prompt tuning; accuracy is reported only on these
+  test  - 100 projects drawn 2027-01-01 for a second, human-only held-out check of the frozen
+          pipeline (first pass + location agent). One award per project (the lowest ID), from
+          projects with no award in dev or gold. Never look at these items or their model
+          output while changing prompts, filters or rules; Claude does not label them.
 
 Human verification (app/verify.py) labels gold items blind, in a fixed random order
 (``verify_order``, seed VERIFY_SEED), and only the key fields the gap map uses (``fields="key"``:
@@ -11,7 +15,8 @@ random sample of the gold set.
 
 Each item snapshots the title and abstract, so the sets stay reproducible even if NSF edits text.
 
-CLI:  python -m hazard_gap.validation.sets            # create both sets (refuses to overwrite)
+CLI:  python -m hazard_gap.validation.sets            # create dev + gold (refuses to overwrite)
+      python -m hazard_gap.validation.sets --test     # create the test set (refuses to overwrite)
 """
 
 from __future__ import annotations
@@ -34,6 +39,7 @@ GUIDE_VERSION = "g1"  # bump with docs/LABELING_GUIDE.md
 
 DEV_SEED, DEV_SIZE = 42, 50
 GOLD_SEED, GOLD_SIZE = 2026, 100
+TEST_SEED, TEST_SIZE = 2028, 100
 VERIFY_SEED, VERIFY_TARGET = 2027, 30  # order and target size for human verification
 KEY_FIELDS = ("is_hazard_research", "primary_hazard", "hazard_types", "us_state_codes",
               "place_names")  # fmt: skip
@@ -90,6 +96,24 @@ def draw_sets(awards: list[dict]) -> tuple[list[dict], list[dict]]:
     return dev, gold
 
 
+def draw_test(awards: list[dict], exclude_ids: set[str], seed: int = TEST_SEED,
+              size: int = TEST_SIZE) -> list[dict]:  # fmt: skip
+    """A random sample of projects (awards sharing an abstract count once, represented by the
+    lowest award ID) with no award in ``exclude_ids``. Not conditioned on any model output."""
+    from ..corpus import project_key
+
+    by_key: dict[str, list[dict]] = {}
+    for a in awards:
+        by_key.setdefault(project_key(a), []).append(a)
+    reps = [
+        min(members, key=lambda a: str(a["id"]))
+        for _, members in sorted(by_key.items())
+        if not any(str(a["id"]) in exclude_ids for a in members)
+    ]
+    reps.sort(key=lambda a: str(a["id"]))
+    return random.Random(seed).sample(reps, size)
+
+
 def snapshot(award: dict) -> dict:
     return {
         "id": award["id"],
@@ -133,10 +157,18 @@ def save_label(path: Path, label: HumanLabel) -> None:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--force", action="store_true", help="overwrite existing item files")
+    ap.add_argument("--test", action="store_true", help="create the test set instead")
     args = ap.parse_args(argv)
 
-    dev, gold = draw_sets(load_awards())
-    for name, items in (("dev", dev), ("gold", gold)):
+    awards = load_awards()
+    if args.test:
+        used = {str(it["id"]) for name in ("dev", "gold") for it in read_jsonl(items_path(name))}
+        if not used:
+            raise SystemExit("dev/gold item files are missing; the test set must exclude them")
+        sets = (("test", draw_test(awards, used)),)
+    else:
+        sets = tuple(zip(("dev", "gold"), draw_sets(awards), strict=True))
+    for name, items in sets:
         path = items_path(name)
         if path.exists() and not args.force:
             print(f"{path} exists; not overwriting (use --force, which invalidates its labels)")
