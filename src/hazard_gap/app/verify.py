@@ -1,12 +1,18 @@
-"""Blind human verification of the gold set: key fields only.
+"""Blind human verification of the gold or test set: key fields only.
 
 Run:  .venv/Scripts/streamlit run src/hazard_gap/app/verify.py
+      gold set (default): http://localhost:8501/            first VERIFY_TARGET (30) items
+      test set:           http://localhost:8501/?set=test   all 100 locked test items
 
-Shows one gold item at a time, title and abstract only, in a fixed random order
+Shows one item at a time, title and abstract only, in a fixed random order
 (``validation.sets.verify_order``). Neither the model's output nor the Claude reference labels
 are ever shown, so the human label is independent of both. Only the fields the gap map uses are
 asked: is it hazard research, which hazards, which U.S. states. Labels go to
-data/gold/gold_labels.jsonl with ``fields="key"`` on every save.
+data/gold/<set>_labels.jsonl with ``fields="key"`` on every save.
+
+The test set (``data/gold/test_items.jsonl``) is the held-out check of the frozen pipeline: only
+a human labels it, and nobody looks at its items, model output or labels while prompts, filters
+or rules are still changing (see CLAUDE.md).
 
 Recheck mode: open http://localhost:8502/?recheck=ID1,ID2,... to revisit only those items
 (prefilled with the earlier label). Saving appends a "[Rechecked ...]" note with the earlier
@@ -15,6 +21,7 @@ answer, so changes made after learning of a disagreement stay auditable.
 Score afterwards:
   python -m hazard_gap.validation.score --preds data/processed/extractions_gold_qwen2.5_7b_v4.jsonl
   python -m hazard_gap.validation.score --compare-annotator claude-opus-5-5
+  python -m hazard_gap.validation.score --set test --preds data/processed/extractions_qwen2.5_7b_v4.jsonl
 """
 
 from __future__ import annotations
@@ -39,21 +46,28 @@ from hazard_gap.validation.sets import (
     verify_order,
 )
 
-st.set_page_config(page_title="Gold set: human verification", layout="wide")
+SETS = {"gold": "Gold set", "test": "Test set"}
+SET = st.query_params.get("set", "gold")
+if SET not in SETS:
+    st.error(f"Unknown set {SET!r}; use ?set=gold or ?set=test.")
+    st.stop()
+st.set_page_config(page_title=f"{SETS[SET]}: human verification", layout="wide")
 
-items = {it["id"]: it for it in read_jsonl(items_path("gold"))}
+items = {it["id"]: it for it in read_jsonl(items_path(SET))}
 if not items:
-    st.error("No gold items. Run `python -m hazard_gap.validation.sets` first.")
+    flag = " --test" if SET == "test" else ""
+    st.error(f"No {SET} items. Run `python -m hazard_gap.validation.sets{flag}` first.")
     st.stop()
 order = verify_order(list(items))
-lpath = labels_path("gold")
+target = VERIFY_TARGET if SET == "gold" else len(order)
+lpath = labels_path(SET)
 labels = load_labels(lpath)
 recheck = [i for i in st.query_params.get("recheck", "").split(",") if i in labels]
 if recheck:
     queue = [i for i in order if i in set(recheck)]
     done = [i for i in queue if RECHECK_TAG in labels[i].notes]
 else:
-    queue = order[:VERIFY_TARGET]
+    queue = order[:target]
     done = [i for i in queue if i in labels]
 
 _NAMES = {
@@ -81,12 +95,13 @@ def old_answer(lab: HumanLabel) -> str:
     return f"yes, {', '.join(lab.hazard_types)}"
 
 
-if st.session_state.get("mode") != bool(recheck):
-    st.session_state.mode = bool(recheck)
+if st.session_state.get("mode") != (SET, bool(recheck)):
+    st.session_state.mode = (SET, bool(recheck))
     st.session_state.pos = first_open(0)
 
 with st.sidebar:
     noun = "rechecked" if recheck else "labeled"
+    st.markdown(f"**{SETS[SET]}**")
     st.progress(len(done) / len(queue), text=f"{len(done)} / {len(queue)} {noun}")
     if recheck:
         st.info(
@@ -208,8 +223,9 @@ with right:
 if recheck and len(done) == len(queue):
     st.success(f"All {len(queue)} items rechecked. Tell Claude you're done.")
 elif not recheck and len(done) == len(queue):
+    preds = ("extractions_gold_qwen2.5_7b_v4.jsonl" if SET == "gold"
+             else "extractions_qwen2.5_7b_v4.jsonl")  # fmt: skip
     st.success(
         f"All {len(queue)} items labeled. Tell Claude you're done, or score them with "
-        "`python -m hazard_gap.validation.score --preds "
-        "data/processed/extractions_gold_qwen2.5_7b_v4.jsonl`."
+        f"`python -m hazard_gap.validation.score --set {SET} --preds data/processed/{preds}`."
     )

@@ -1,7 +1,14 @@
 """State-level research gap analysis.
 
 CLI:  python -m hazard_gap.analysis.run [--preds data/processed/extractions_qwen2.5_7b_v3.jsonl]
-      [--count-awards] [--no-dollars]
+      [--count-awards] [--no-dollars] [--min-year 2022 --max-year 2025]
+      [--add-source PREDS AWARDS ...]
+
+Other sources and a year window: ``--add-source`` adds another extraction file and its award
+records (e.g. NOAA/USGS from USAspending, ``extractions_usaspending_<model>_<pv>.jsonl`` with
+``usaspending_awards.jsonl``); ``--min-year``/``--max-year`` keep awards by start year (inclusive),
+for all sources. Outputs then get a suffix (``..._2022-2025_nsf+noaa+usgs``), and with added
+sources the report also runs NSF alone over the same years and compares the two.
 
 Counting unit: by default awards that share an identical abstract (one NSF award per institution
 in a collaborative project) count once, as one project; ``--count-awards`` counts every award.
@@ -22,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,7 +37,7 @@ import numpy as np
 import pandas as pd
 
 from ..corpus import project_groups
-from ..extract.run import AWARDS_PATH, load_awards
+from ..extract.run import AWARDS_PATH, load_awards, start_year
 from ..validation.sets import read_jsonl
 from .coverage import award_states, collapse_to_projects, project_dollars, state_coverage
 from .gap import NONCONTIGUOUS, flag_gaps, gap_table, morans, queen_weights
@@ -45,11 +53,75 @@ MIN_AWARDS_FOR_MORAN = 30  # skip spatial stats for hazards with too few located
 DOLLAR_CAP_PCT = 95  # capped-dollar variant: cap each project at this percentile of counted ones
 
 
+def _rel(p: Path) -> str:
+    p = p.resolve()
+    return p.relative_to(PROJECT_ROOT).as_posix() if p.is_relative_to(PROJECT_ROOT) else str(p)
+
+
 def load_states_gdf(path: Path = STATES_SHP):
     import geopandas as gpd
 
     gdf = gpd.read_file(path)
     return gdf.set_index("STUSPS").sort_index()
+
+
+SOURCE_LABELS = {"nsf": "NSF", "sbir": "SBIR", "noaa": "NOAA", "usgs": "USGS"}
+
+
+def source_of(award: dict | None) -> str:
+    """nsf, sbir, or the USAspending agency (noaa, usgs)."""
+    if not award:
+        return "unknown"
+    src = (award.get("source") or "nsf").lower()
+    return (award.get("agency") or src).lower() if src == "usaspending" else src
+
+
+def award_amount(award: dict) -> float | None:
+    """NSF ``estimatedTotalAmt`` (planned total) or USAspending/SBIR ``awardAmount``."""
+    for k in ("estimatedTotalAmt", "awardAmount"):
+        v = award.get(k)
+        if v not in (None, ""):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def in_window(year: int | None, min_year: int | None, max_year: int | None) -> bool:
+    if year is None:
+        return min_year is None and max_year is None
+    return (min_year is None or year >= min_year) and (max_year is None or year <= max_year)
+
+
+def output_suffix(min_year: int | None, max_year: int | None, sources: list[str]) -> str:
+    parts = []
+    if min_year is not None or max_year is not None:
+        parts.append(f"{min_year or ''}-{max_year or ''}")
+    if sources != ["nsf"]:
+        parts.append("+".join(sources))
+    return "".join(f"_{p}" for p in parts)
+
+
+def source_comparison(out: dict, base: dict, source_by_id: dict[str, str]) -> dict:
+    """All sources vs NSF alone over the same awards window: flags, clustering, rank agreement,
+    and which source each counted state attribution comes from."""
+    a, b = out["results"]["all"], base["results"]["all"]
+    by_state = {
+        code: Counter(source_by_id.get(str(i), "unknown") for i in ids)
+        for code, ids in out["stats"]["award_ids_by_state"].items()
+    }
+    counted = Counter()
+    for ids in out["stats"]["award_ids_by_state"].values():
+        counted.update(source_by_id.get(str(i), "unknown") for i in ids)
+    return {
+        "rank_corr": float(b["table"]["gap"].rank().corr(a["table"]["gap"].rank())),
+        "flags_all": sorted(a["table"].index[a["table"]["flag_gap"]]),
+        "flags_nsf": sorted(b["table"].index[b["table"]["flag_gap"]]),
+        "moran_all": a["moran"], "moran_nsf": b["moran"],
+        "stats_nsf": base["stats"], "by_state": by_state, "attributions": counted,
+        "table_nsf": b["table"],
+    }  # fmt: skip
 
 
 def analyze(
@@ -183,6 +255,61 @@ def _money_small(x: float) -> str:
     return f"${x / 1e6:.1f}M" if x >= 1e6 else f"${x / 1e3:.0f}k"
 
 
+def source_section(out: dict, nri: pd.DataFrame, U: str) -> list[str]:
+    c = out.get("source_comparison")
+    if not c:
+        return []
+    labels = [k for k in (out.get("inputs") or {}).get("sources", {}) if k != "nsf"]
+    ma, mn = c["moran_all"], c["moran_nsf"]
+    sn = c["stats_nsf"]
+    tn, ta = c["table_nsf"], out["results"]["all"]["table"]
+    L = [
+        "## NSF alone vs all sources (same years)",
+        "",
+        (
+            f"The same analysis on NSF {U}s only: {sn['counted']:,} counted "
+            f"(all sources: {out['stats']['counted']:,}). State attributions by source: "
+            + ", ".join(
+                f"{SOURCE_LABELS.get(k, k)} {v:,}" for k, v in c["attributions"].most_common()
+            )
+            + "."
+        ),
+        "",
+        f"- Flagged, NSF alone: {', '.join(c['flags_nsf']) or 'none'}.",
+        f"- Flagged, all sources: {', '.join(c['flags_all']) or 'none'}.",
+        f"- Spearman rank correlation of state gap scores: {c['rank_corr']:.3f}.",
+        (
+            "- Moran's I: NSF alone "
+            + (f"{mn['I']:.3f} (p = {mn['p_sim']:.3f})" if mn else "n/a")
+            + ", all sources "
+            + (f"{ma['I']:.3f} (p = {ma['p_sim']:.3f})" if ma else "n/a")
+            + "."
+        ),
+        "",
+        "States flagged in either run, or whose gap score moves by 0.5 or more:",
+        "",
+        f"| State | NSF {U}s | "
+        + " | ".join(f"{SOURCE_LABELS.get(k, k)} {U}s" for k in labels)
+        + " | Gap, NSF alone | Gap, all sources | Flagged (NSF / all) |",
+        "|---|---|" + "---|" * len(labels) + "---|---|---|",
+    ]
+    moved = (ta["gap"] - tn["gap"]).abs() >= 0.5
+    show = sorted(set(c["flags_nsf"]) | set(c["flags_all"]) | set(ta.index[moved]))
+    for code in sorted(show, key=lambda k: ta.loc[k, "gap"]):
+        bs = c["by_state"].get(code, Counter())
+        L.append(
+            f"| {nri.loc[code, 'state']} | {bs.get('nsf', 0)} | "
+            + " | ".join(str(bs.get(k, 0)) for k in labels)
+            + f" | {tn.loc[code, 'gap']:+.2f} | {ta.loc[code, 'gap']:+.2f} | "
+            f"{'yes' if code in c['flags_nsf'] else ''} / {'yes' if code in c['flags_all'] else ''} |"
+        )
+    L += ["", (
+        "Expected counts are rescaled in each run (each run's total times the state's EAL share), "
+        "so adding sources can move a state's gap score even where its own count doesn't change."
+    ), ""]  # fmt: skip
+    return L
+
+
 def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
     s = out["stats"]
     R = out["results"]
@@ -208,9 +335,33 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         "## Inputs",
         "",
     ]
+    inp = out.get("inputs") or {}
+    srcs = inp.get("sources") or {"nsf": None}
+    only_nsf = list(srcs) == ["nsf"]
+    window = inp.get("years")
+    if window:
+        span = f"start year {window[0] or '...'}-{window[1] or '...'}"
+    else:
+        span = "start year 2015+"
+    what = (
+        f"NSF awards ({span})"
+        if only_nsf
+        else f"Awards ({span}; "
+        + ", ".join(f"{SOURCE_LABELS.get(k, k)} {v:,}" for k, v in srcs.items())
+        + ")"
+    )
+    if not only_nsf or window:
+        L.append(
+            f"- Sources: {', '.join(SOURCE_LABELS.get(k, k) for k in srcs)}; awards with {span}"
+            + (f" ({inp['dropped_year']:,} extraction records outside the window left out)"
+               if inp.get("dropped_year") else "")
+            + ". Extraction files: "
+            + "; ".join(f"`{f['path']}` (prompt {f['prompt_version']})" for f in inp["files"])
+            + "."
+        )  # fmt: skip
     if ps:
         L.append(
-            f"- NSF awards (start year 2015+) with extraction records: {ps['awards']:,}. NSF gives "
+            f"- {what} with extraction records: {ps['awards']:,}. NSF gives "
             "each institution in a collaborative project its own award ID with the same abstract, "
             f"so awards with an identical abstract are counted as one project: {ps['projects']:,} "
             f"projects, of which {ps['multi_award_projects']:,} have more than one award "
@@ -339,11 +490,17 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
         )
         L += [
             "",
-            "## Sensitivity: NSF dollars instead of counts",
+            "## Sensitivity: " + ("NSF" if only_nsf else "award") + " dollars instead of counts",
             "",
             (
-                f"Each counted {U}'s NSF dollars (`estimatedTotalAmt`, the planned total, summed "
-                f"over its awards; not inflation-adjusted) are split evenly across its states. "
+                f"Each counted {U}'s "
+                + (
+                    "NSF dollars (`estimatedTotalAmt`, the planned total, "
+                    if only_nsf
+                    else "dollars (NSF `estimatedTotalAmt`, the planned total; USAspending "
+                    "and SBIR `awardAmount`, obligated so far, so not the same measure; "
+                )
+                + f"summed over its awards; not inflation-adjusted) are split evenly across its states. "
                 f"{dl['n']:,} {U}s, {_money(dl['total'])} in total; median {U} "
                 f"{_money_small(dl['pseudo'])}, which replaces the +1 in the gap score, and a "
                 f"state is flagged only if it should have at least 3 x that. The 10 largest "
@@ -457,11 +614,17 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
             "multiple comparisons; read them as exploratory."
         ),
         "",
+        *source_section(out, nri, U),
         "## Caveats",
         "",
         (
             f"- {U.capitalize()} counts are not funding or effort, and NSF is not all hazard research (no "
             "NOAA, USGS, DOE, DoD, or private work)."
+            if only_nsf
+            else f"- {U.capitalize()} counts are not funding or effort, and these sources are not all "
+            "hazard research (no FEMA, DOE, DoD research offices, states, or private work). "
+            "NOAA/USGS grants include non-research work (e.g. habitat restoration, land "
+            "protection); the extraction decides what counts, unvalidated for these sources."
         ),
         (
             f"- Most hazard-research {U}s name no place, so they are not counted anywhere. A state "
@@ -548,7 +711,11 @@ def plot_maps(out: dict, states_gdf, path: Path) -> None:
         if out.get("unit") == "project"
         else "awards"
     )
-    fig.text(0.01, 0.01, f"Model extractions, not human-validated (NSF awards 2015+, counted as {unit}). "
+    inp = out.get("inputs") or {}
+    srcs = ", ".join(SOURCE_LABELS.get(k, k) for k in (inp.get("sources") or {"nsf": 0}))
+    yrs = inp.get("years")
+    span = f"{yrs[0] or ''}-{yrs[1] or ''}" if yrs else "2015+"
+    fig.text(0.01, 0.01, f"Model extractions, not human-validated ({srcs} awards {span}, counted as {unit}). "
              "FEMA NRI v1.20. Contiguous US shown; AK/HI in report tables.", fontsize=8)  # fmt: skip
     fig.tight_layout()
     fig.savefig(path, dpi=130, bbox_inches="tight")
@@ -572,6 +739,10 @@ def main(argv: list[str] | None = None) -> None:
                     help="skip the dollar-weighted sensitivity check")  # fmt: skip
     ap.add_argument("--count-awards", action="store_true",
                     help="count every award instead of distinct projects (old behavior)")  # fmt: skip
+    ap.add_argument("--add-source", nargs=2, action="append", metavar=("PREDS", "AWARDS"),
+                    help="another extraction file and its award records (repeatable)")  # fmt: skip
+    ap.add_argument("--min-year", type=int, help="keep awards starting in or after this year")
+    ap.add_argument("--max-year", type=int, help="keep awards starting in or before this year")
     args = ap.parse_args(argv)
 
     rows = read_jsonl(args.preds)
@@ -579,14 +750,39 @@ def main(argv: list[str] | None = None) -> None:
     nri = load_nri_states(args.nri)
     states_gdf = load_states_gdf(args.states)
     awards = load_awards(args.awards, min_year=0)
+    files = [{"path": _rel(args.preds), "prompt_version": pv}]
+    for preds, apath in args.add_source or []:
+        extra = read_jsonl(Path(preds))
+        if extra and extra[0]["model"] != model:
+            raise SystemExit(f"{preds}: model {extra[0]['model']} differs from {model}")
+        files.append({"path": _rel(Path(preds)),
+                      "prompt_version": extra[0]["prompt_version"] if extra else "?"})  # fmt: skip
+        rows += extra
+        awards += load_awards(Path(apath), min_year=0)
+    ids = [str(r["id"]) for r in rows]
+    if len(ids) != len(set(ids)):
+        raise SystemExit("the same award ID appears in more than one extraction file")
+    by_id = {str(a["id"]): a for a in awards}
+    windowed = args.min_year is not None or args.max_year is not None
+    n_before = len(rows)
+    if windowed:
+        rows = [r for r in rows if in_window(start_year(by_id.get(str(r["id"])) or {}),
+                                             args.min_year, args.max_year)]  # fmt: skip
+    source_by_id = {i: source_of(by_id.get(i)) for i in ids}
+    present = Counter(source_by_id[str(r["id"])] for r in rows)
+    order = [k for k in ("nsf", "sbir", "noaa", "usgs") if k in present] + sorted(
+        k for k in present if k not in ("nsf", "sbir", "noaa", "usgs"))  # fmt: skip
+    sources = {k: present[k] for k in order}
+    inputs = {"sources": sources, "files": files, "dropped_year": n_before - len(rows),
+              "years": (args.min_year, args.max_year) if windowed else None}  # fmt: skip
     key_of = None if args.count_awards else project_groups(awards)
     amounts = None if args.no_dollars else {
-        str(a["id"]): float(a["estimatedTotalAmt"]) for a in awards
-        if a.get("estimatedTotalAmt") not in (None, "")
+        str(a["id"]): v for a in awards if (v := award_amount(a)) is not None
     }  # fmt: skip
     titles = {str(a["id"]): a.get("title", "") for a in awards}
-    tag = f"{model.replace(':', '_')}_{pv}"
-    gpath = args.geocheck or PROJECT_ROOT / "data" / "processed" / f"geocheck_{tag}.jsonl"
+    base_tag = f"{model.replace(':', '_')}_{pv}"
+    tag = base_tag + output_suffix(args.min_year, args.max_year, list(sources))
+    gpath = args.geocheck or PROJECT_ROOT / "data" / "processed" / f"geocheck_{base_tag}.jsonl"
     records = None
     if not args.no_geocheck and gpath.exists():
         records = read_jsonl(gpath)
@@ -596,6 +792,11 @@ def main(argv: list[str] | None = None) -> None:
                   amounts=amounts, titles=titles)  # fmt: skip
     if records is not None:
         out["geocheck_source"] = gpath.relative_to(PROJECT_ROOT).as_posix()
+    out["inputs"] = inputs
+    if args.add_source:
+        nsf_rows = [r for r in rows if source_by_id[str(r["id"])] == "nsf"]
+        base = analyze(nsf_rows, nri, states_gdf, key_of=key_of)
+        out["source_comparison"] = source_comparison(out, base, source_by_id)
 
     csv_path = PROJECT_ROOT / "data" / "processed" / f"gap_state_{tag}.csv"
     long_table(out, nri).to_csv(csv_path, index=False)

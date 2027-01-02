@@ -186,3 +186,22 @@ def test_gap_table_pseudo_count_replaces_plus_one():
     )
     assert t.loc["A", "gap"] == pytest.approx(math.log(500 / 1000))
     assert t.loc["B", "gap"] == pytest.approx(math.log(1500 / 1000))
+
+
+def test_source_helpers_for_multi_source_runs():
+    from hazard_gap.analysis import run
+
+    assert run.source_of({"source": "NSF"}) == "nsf"
+    assert run.source_of({"id": "2212345"}) == "nsf"
+    assert run.source_of({"source": "usaspending", "agency": "NOAA"}) == "noaa"
+    assert run.source_of({"source": "sbir"}) == "sbir"
+    assert run.source_of(None) == "unknown"
+    assert run.award_amount({"estimatedTotalAmt": "1500.5"}) == 1500.5
+    assert run.award_amount({"awardAmount": 2000}) == 2000.0
+    assert run.award_amount({"estimatedTotalAmt": ""}) is None
+    assert run.in_window(2022, 2022, 2025) and not run.in_window(2021, 2022, 2025)
+    assert run.in_window(2030, 2022, None) and not run.in_window(None, 2022, None)
+    assert run.in_window(None, None, None)
+    assert run.output_suffix(None, None, ["nsf"]) == ""
+    assert run.output_suffix(2022, 2025, ["nsf"]) == "_2022-2025"
+    assert run.output_suffix(2022, None, ["nsf", "noaa", "usgs"]) == "_2022-_nsf+noaa+usgs"

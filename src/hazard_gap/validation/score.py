@@ -289,7 +289,7 @@ def load_preds(path: Path) -> tuple[dict[str, dict | None], str, str]:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("--set", default="gold", choices=["gold", "dev"])
+    ap.add_argument("--set", default="gold", choices=["gold", "dev", "test"])
     ap.add_argument("--preds", type=Path, default=DEFAULT_PREDS)
     ap.add_argument(
         "--annotator",
@@ -302,6 +302,8 @@ def main(argv: list[str] | None = None) -> None:
         help="score NAME's labels (e.g. claude-opus-5-5) against the human labels instead",
     )
     args = ap.parse_args(argv)
+    if args.set == "test" and (args.annotator != "human" or args.compare_annotator):
+        raise SystemExit("The test set is human-labeled only (see CLAUDE.md).")
 
     if args.compare_annotator:
         human = load_labels(labels_path(args.set))
@@ -345,6 +347,8 @@ def main(argv: list[str] | None = None) -> None:
     tag = f"{model.replace(':', '_')}_{pv}"
     if args.annotator == "human":
         title = f"Extraction accuracy: {args.set} set, {model}, prompt {pv}"
+        if args.set == "test":
+            title += " (held-out test set)"
         report = format_report(s, title).replace("per reference label", "per human label")
         if rn := recheck_note(labels):
             report = report.replace("\n\n", f"\n\n{rn}\n\n", 1)
