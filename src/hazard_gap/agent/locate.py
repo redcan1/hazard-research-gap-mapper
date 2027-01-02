@@ -214,8 +214,35 @@ def first_pass_places(extraction: dict) -> list[dict]:
     ]
 
 
+_SMALL = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "of", "on", "or",
+          "the", "to", "with"}  # fmt: skip
+# State codes that are also English words; in ALL CAPS text ", IN ADDITION" is not Indiana.
+_WORD_CODES = {"AS", "HI", "ID", "IN", "ME", "OK", "OR"}
+
+
+def recase(text: str) -> str:
+    """Title-case ALL CAPS text (USAspending descriptions) so the capitalization-based rules
+    below work: "UNIVERSITY OF WASHINGTON" -> "University of Washington". Small words go lower
+    case, postal codes that aren't English words stay upper case. Mixed-case text is returned
+    unchanged."""
+    letters = [c for c in text if c.isalpha()]
+    if len(letters) < 20 or sum(c.isupper() for c in letters) < 0.9 * len(letters):
+        return text
+
+    def fix(m: re.Match) -> str:
+        w = m.group(0)
+        if len(w) == 2 and w in STATE_CODES and w not in _WORD_CODES:
+            return w
+        if w.lower() in _SMALL:
+            return w.lower()
+        return w[0] + w[1:].lower()
+
+    return re.sub(r"[^\W\d_][^\W\d_']*(?:'[^\W\d_]+)?", fix, text)
+
+
 def text_states(text: str) -> set[str]:
     """States named in the text: full names (whole words) or ', XX' style postal codes."""
+    text = recase(text)
     low = text.lower()
     found = {code for name, code in US_STATES.items() if re.search(rf"\b{re.escape(name)}\b", low)}
     found |= {m for m in re.findall(r",\s*([A-Z]{2})\b", text) if m in STATE_CODES}
@@ -333,6 +360,7 @@ def postfilter(rec: dict, text: str, awardee: str | None) -> dict:
     if not rec.get("ok"):
         return rec
     rec = dict(rec)
+    text = recase(text)
     raw = rec.get("places_raw", rec["places"])
     kept, dropped = [], [d for d in rec["dropped"] if d["reason"] in EVIDENCE_REASONS]
     for p in raw:
@@ -368,7 +396,9 @@ EVIDENCE_REASONS = ("no supporting evidence", "not a U.S. code")
 # f3: + diacritic-insensitive name matching ("Kīlauea"), + a place dropped as "not in abstract"
 #     keeps its state when the text names that state outside an institution name. Added after
 #     reading the full-corpus run's lost states (not gold items); gold is rescored, not tuned.
-POSTFILTER_VERSION = "f3"
+# f4: ALL CAPS text (USAspending) is title-cased before the capitalization-based rules run.
+#     Mixed-case text is unchanged, so NSF/SBIR results are identical to f3.
+POSTFILTER_VERSION = "f4"
 
 
 @dataclass

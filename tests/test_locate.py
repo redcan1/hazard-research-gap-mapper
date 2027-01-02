@@ -219,3 +219,32 @@ def test_postfilter_f3_diacritics_and_kept_state():
     assert out["states"] == ["CO"]  # OR is named only inside an institution name
     assert [p["kept_state_of"] for p in out["places"]] == ["Boulder County"]
     assert lc.postfilter(out, text, None) == out  # idempotent
+
+
+def test_postfilter_f4_all_caps_text():
+    caps = "THE UNIVERSITY OF WASHINGTON WILL STUDY FLOODS IN COLORADO'S FRONT RANGE, IN ADDITION"
+    assert lc.recase(caps).startswith(
+        "the University of Washington Will Study Floods in Colorado's"
+    )
+    assert lc.recase("Mixed case stays, IN particular") == "Mixed case stays, IN particular"
+    assert lc.text_states(caps) == {"CO", "WA"}  # ", IN ADDITION" is not Indiana
+    assert lc.text_states("SAMPLING NEAR HOUSTON, TX AND ALONG THE GULF COAST") == {"TX"}
+    text = (
+        "RESEARCHERS AT OREGON STATE UNIVERSITY WILL ASSESS COLORADO'S FLOOD RISK. "
+        "LESSONS FROM HURRICANE SANDY AND THE MISSISSIPPI, OHIO, AND ILLINOIS RIVERS."
+    )
+    raw = [
+        {"name": "Boulder County", "level": "county", "us_state_codes": ["CO"]},
+        {"name": "Oregon", "level": "state", "us_state_codes": ["OR"]},
+        {"name": "Sandy", "level": "city", "us_state_codes": ["UT"]},
+        {"name": "Illinois", "level": "state", "us_state_codes": ["IL"]},
+        {"name": "Peoria", "level": "city", "us_state_codes": ["IL"]},
+    ]
+    out = lc.postfilter({"ok": True, "places": raw, "dropped": [], "states": []}, text, None)
+    reasons = {d["place"]: d["reason"] for d in out["dropped"]}
+    assert reasons["Oregon"] == "institution name"
+    assert reasons["Sandy"] == "storm name"
+    assert reasons["Peoria"] == "not in abstract" and "state_kept" not in out["dropped"][-1]
+    # Illinois is named (as a river), so it is kept as a place; only dropped places use f3
+    assert out["states"] == ["CO", "IL"]
+    assert lc.postfilter(out, text, None) == out
