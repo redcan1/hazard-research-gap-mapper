@@ -380,3 +380,38 @@ def test_source_filter_needs_sbir_in_store_and_sources_must_match(client):
         build_index(project_docs(AWARDS, EXTRACTIONS), FakeEmbedder(), name=s.col.name,
                     extractions_tag="fake v0", sources=("nsf", "sbir"), client=client)  # fmt: skip
 
+
+NOAA = {
+    "id": "noaa-NA00ABC1234567", "source": "usaspending", "agency": "NOAA", "title": "",
+    "abstractText": "IMPROVING STORM SURGE FORECASTS FOR COASTAL FLOODING WITH NEW OCEAN DATA",
+    "startDate": "09/01/2023", "cfdaNumber": "11.431", "generatedId": "ASST_NON_NA00ABC1234567_1330",
+}  # fmt: skip
+
+
+def test_usaspending_grants_are_indexed_without_title_and_citable(client):
+    name = f"test-{uuid.uuid4().hex[:8]}"
+    awards = [{**a, "source": "nsf"} for a in AWARDS] + [NOAA]
+    docs = project_docs(awards, EXTRACTIONS)
+    nd = [d for d in docs if d.metadata["award_id"] == NOAA["id"]]
+    assert nd[0].text == NOAA["abstractText"]  # no ". " title prefix when there is no title
+    assert (
+        nd[0].metadata["title"]
+        == "IMPROVING STORM SURGE FORECASTS FOR COASTAL FLOODING WITH NEW OCEAN DATA"
+    )
+    assert nd[0].metadata["agency"] == "NOAA" and nd[0].metadata["cfda"] == "11.431"
+    assert nd[0].metadata["url"].endswith("/award/ASST_NON_NA00ABC1234567_1330")
+    nsf_docs = project_docs([{**a, "source": "nsf"} for a in AWARDS], EXTRACTIONS)
+    assert [d.text for d in docs if d.metadata["source"] == "nsf"] == [d.text for d in nsf_docs]
+    build_index(docs, FakeEmbedder(), name=name, extractions_tag="fake v0",
+                sources=("nsf", "usaspending"), client=client)  # fmt: skip
+    s = VectorSearch(client.get_collection(name, embedding_function=None), FakeEmbedder())
+    only = s.projects("storm surge coastal flooding", where=where_filter(source="usaspending"))
+    assert [h.award_id for h in only] == [NOAA["id"]]
+    assert source_label(2023, only[0].metadata) == " (2023, NOAA grant)"
+    assert cited_ids("Surge [noaa-NA00ABC1234567]; [usgs-G23AC00248, 2000001].") == [
+        "noaa-NA00ABC1234567", "usgs-G23AC00248", "2000001",
+    ]  # fmt: skip
+    gen = FakeGenerator("- Storm surge forecasts [noaa-NA00ABC1234567].")
+    a = answer_question("storm surge", s, gen, k=3, source="usaspending")
+    assert a.citations == [NOAA["id"]] and a.sources[0].url == nd[0].metadata["url"]
+    assert "  NOAA  " in format_answer(a)

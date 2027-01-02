@@ -63,18 +63,23 @@ SOURCE_CHARS = 1400  # per source; keeps k=6 sources inside a 4,096-token contex
 #       abstract that names no region): never attribute the question's place to a source.
 #   r4  SBIR awards added to the index: the prompt names both NSF and SBIR/STTR awards and the
 #       SBIR ID form; sources show the funding agency. Rules otherwise unchanged from r3.
-PROMPT_VERSION = "r4"
+#   r5  NOAA and USGS grants (from USAspending) added: the prompt names them and their ID form
+#       (noaa-/usgs- + the grant number). Rules otherwise unchanged from r3. Example IDs in the
+#       prompt are made up and match no award.
+PROMPT_VERSION = "r5"
 NO_COVERAGE = "The retrieved awards do not cover this question."
 SYSTEM_PROMPT = """\
 You answer questions about U.S. federally funded research awards, using ONLY the sources
-provided. Sources are National Science Foundation (NSF) grants, with 7-digit IDs, or Small
+provided. Sources are National Science Foundation (NSF) grants, with 7-digit IDs; Small
 Business Innovation Research (SBIR/STTR) awards from various agencies, with IDs like
-sbir-0a1b2c3d4e5f. Each source starts with its award ID in square brackets, then the year and,
-for SBIR awards, the funding agency.
+sbir-0a1b2c3d4e5f; and NOAA or USGS grants, with IDs like noaa-NA00ABC1234567 or
+usgs-G00AC00000. Each source starts with its award ID in square brackets, then the year and,
+for non-NSF awards, the funding agency.
 
 Rules:
-- Cite the award ID in square brackets after every statement that uses a source, e.g. [2012345]
-  or [sbir-0a1b2c3d4e5f]. Cite only IDs that appear in the sources. Never make up an ID.
+- Cite the award ID in square brackets after every statement that uses a source, e.g. [2012345],
+  [sbir-0a1b2c3d4e5f] or [noaa-NA00ABC1234567]. Cite only IDs that appear in the sources. Never
+  make up an ID.
 - Use only what the sources say. Do not add locations, funding amounts, findings, or institutions
   that the sources do not state.
 - Include a source only if it directly addresses the question. Many retrieved sources are only
@@ -111,7 +116,7 @@ PLACE_TERMS = sorted(
     set(REGIONS) | {s for s in US_STATES if s not in {"us virgin islands"}}, key=len, reverse=True
 )
 
-_ID = re.compile(r"(?<![\w-])(?:\d{7}|sbir-[0-9a-f]{12})(?![\w-])")
+_ID = re.compile(r"(?<![\w-])(?:\d{7}|sbir-[0-9a-f]{12}|(?:noaa|usgs)-[A-Za-z0-9]+)(?![\w-])")
 _BRACKET = re.compile(r"\[([^\[\]]{1,200})\]")
 
 
@@ -164,6 +169,7 @@ class Source(BaseModel):
     similarity: float
     source: str = "nsf"
     agency: str = ""
+    url: str = ""  # award page, when the source has stable ones (USAspending)
     ranks: dict[str, int] = {}  # rank in each retriever that found it
     cited: bool = False
 
@@ -202,12 +208,15 @@ def format_sources(hits: list[ProjectHit], max_chars: int = SOURCE_CHARS) -> str
 
 
 def source_label(year: int | None, meta: dict[str, Any]) -> str:
-    """" (2019)" for NSF, " (2019, SBIR Phase II, Department of Defense)" for SBIR."""
+    """ " (2019)" for NSF, " (2019, SBIR Phase II, Department of Defense)" for SBIR,
+    " (2023, NOAA grant)" for USAspending."""
     parts = [str(year)] if year else []
     if meta.get("source") == "sbir":
         parts.append(" ".join(x for x in ("SBIR", meta.get("phase") or "") if x))
         if meta.get("agency"):
             parts.append(meta["agency"])
+    elif meta.get("source") == "usaspending":
+        parts.append(f"{meta.get('agency') or 'federal'} grant")
     return f" ({', '.join(parts)})" if parts else ""
 
 
@@ -216,8 +225,8 @@ def user_prompt(question: str, hits: list[ProjectHit]) -> str:
 
 
 def cited_ids(answer: str) -> list[str]:
-    """Award IDs the answer cites in brackets, in order: 7-digit NSF IDs and SBIR IDs
-    (e.g. [2012345], [2012345, 2054321], [sbir-0a1b2c3d4e5f])."""
+    """Award IDs the answer cites in brackets, in order: 7-digit NSF IDs, SBIR IDs and
+    NOAA/USGS IDs (e.g. [2012345], [2012345, 2054321], [sbir-0a1b2c3d4e5f], [usgs-G23AC00248])."""
     out: list[str] = []
     for m in _BRACKET.finditer(answer):
         for i in _ID.findall(m.group(1)):
@@ -356,6 +365,7 @@ def answer_question(
                 similarity=h.similarity,
                 source=h.metadata.get("source") or "nsf",
                 agency=h.metadata.get("agency") or "",
+                url=h.metadata.get("url") or "",
                 ranks=h.ranks,
                 cited=h.award_id in reps,
             )
@@ -392,7 +402,7 @@ def format_answer(a: Answer) -> str:
         sib = f" (+{len(s.award_ids) - 1} collaborative)" if len(s.award_ids) > 1 else ""
         year = s.start_year or "?"
         how = "+".join(f"{r}#{n}" for r, n in s.ranks.items())
-        src = f"  SBIR/{s.agency}" if s.source == "sbir" else ""
+        src = {"sbir": f"  SBIR/{s.agency}", "usaspending": f"  {s.agency}"}.get(s.source, "")
         lines.append(
             f" {mark} [{s.award_id}]{sib} {year}  sim {s.similarity:.3f}  {how}{src}  {s.title}"
         )

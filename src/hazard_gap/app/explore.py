@@ -27,6 +27,9 @@ HAZARD_LABELS = {
 }
 
 
+SOURCE_NAMES = {"nsf": "NSF", "sbir": "SBIR", "usaspending": "NOAA/USGS"}
+
+
 def hazard_label(h: str) -> str:
     return HAZARD_LABELS.get(h, h.replace("_", " ").capitalize())
 
@@ -130,8 +133,8 @@ def show_answer(ans) -> None:
         {
             "cited": "✓" if s.cited else "",
             "award": s.award_id,
-            "link": D.award_url(s.award_id),
-            "source": "SBIR" if s.source == "sbir" else "NSF",
+            "link": s.url or D.award_url(s.award_id),
+            "source": SOURCE_NAMES.get(s.source, s.source),
             "agency": s.agency,
             "start": s.start_year,
             "title": s.title,
@@ -362,7 +365,8 @@ with tab_ask:
     hz = f1.selectbox("Hazard filter", ["(none)", *D.hazards_in(gap_table(RUN))[1:]],
                       format_func=lambda h: h if h == "(none)" else hazard_label(h))  # fmt: skip
     st_codes = f2.multiselect("State filter", sorted(gap_table(RUN)["code"].unique()))
-    src = f3.selectbox("Source", ["(both)", "nsf", "sbir"])
+    src = f3.selectbox("Source", ["(all)", "nsf", "sbir", "usaspending"],
+                       format_func=lambda x: SOURCE_NAMES.get(x, x))  # fmt: skip
     k = f4.slider("Sources", 3, 10, 6)
     hz_only = st.checkbox("Only projects the model flagged as hazard research")
     st.caption(
@@ -371,9 +375,9 @@ with tab_ask:
     )
     if st.button("Ask", type="primary", disabled=not q.strip()):
         search, sources = searcher()
-        source = None if src == "(both)" else src
+        source = None if src == "(all)" else src
         if source and source not in sources:
-            st.error(f"The index holds no {source} awards.")
+            st.error(f"The index holds no {SOURCE_NAMES[source]} awards.")
         else:
             with st.spinner("Retrieving" + (" and answering (about 20 s) ..." if up else " ...")):
                 ans = ask(q.strip(), search, up, k, hz, st_codes, hz_only, source)

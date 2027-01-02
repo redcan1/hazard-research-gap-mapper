@@ -17,8 +17,12 @@ is_hazard_research flag, hazard types, and U.S. states, so queries can be filter
 AZ/NM/NV/UT for "the Southwest"). These fields are unvalidated LLM output; a filter can drop
 relevant projects the model mis-tagged.
 
-Sources: NSF awards, plus SBIR/STTR awards with ``--sbir`` (``collect.sbir``; IDs ``sbir-<hash>``).
-Every chunk carries ``source`` ("nsf" or "sbir"); SBIR chunks also carry ``agency`` and ``phase``.
+Sources: NSF awards, plus SBIR/STTR awards with ``--sbir`` (``collect.sbir``; IDs ``sbir-<hash>``)
+and NOAA/USGS grants with ``--usaspending`` (``collect.usaspending``; IDs ``noaa-<FAIN>``,
+``usgs-<FAIN>``). Every chunk carries ``source`` ("nsf", "sbir" or "usaspending"); SBIR chunks
+also carry ``agency`` and ``phase``, USAspending chunks ``agency`` (NOAA, USGS), ``cfda`` and
+``url`` (the award's USAspending page). Most USAspending grants have no title: their chunks are
+embedded without one, and ``title`` holds the description's first words for display.
 The collection records which sources it holds, and ``corpus_awards`` loads the same awards
 for the BM25 half of hybrid search. (The collection keeps its original name,
 ``nsf_awards_2015``, even when it holds SBIR awards.)
@@ -26,7 +30,9 @@ for the BM25 half of hybrid search. (The collection keeps its original name,
 CLI:  python -m hazard_gap.rag.store                 # build (resumes; skips chunks already in)
       python -m hazard_gap.rag.store --extractions data/processed/extractions_qwen2.5_7b_v4.jsonl --rebuild
       python -m hazard_gap.rag.store --extractions data/processed/extractions_qwen2.5_7b_v4.jsonl \
-          --sbir --sbir-extractions data/processed/extractions_sbir_qwen2.5_7b_v4.jsonl --rebuild
+          --sbir --sbir-extractions data/processed/extractions_sbir_qwen2.5_7b_v4.jsonl \
+          --usaspending --usaspending-extractions \
+          data/processed/extractions_usaspending_qwen2.5_7b_v4.jsonl --rebuild
       python -m hazard_gap.rag.store --status
 """
 
@@ -47,6 +53,7 @@ from pydantic import BaseModel
 
 from ..agent.search import SNIPPET_CHARS, SearchHit
 from ..collect.sbir import PROCESSED_PATH as SBIR_PATH
+from ..collect.usaspending import PROCESSED_PATH as USASPENDING_PATH
 from ..corpus import clean_abstract, project_key
 from ..extract.run import AWARDS_PATH, load_awards, start_year
 from ..extract.schema import US_STATES
@@ -68,8 +75,16 @@ _BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 _STATE_CODES = sorted(set(US_STATES.values()))
-SOURCES = ("nsf", "sbir")
-SOURCE_PATHS = {"nsf": AWARDS_PATH, "sbir": SBIR_PATH}
+SOURCES = ("nsf", "sbir", "usaspending")
+SOURCE_PATHS = {"nsf": AWARDS_PATH, "sbir": SBIR_PATH, "usaspending": USASPENDING_PATH}
+USASPENDING_AWARD_URL = "https://www.usaspending.gov/award/{}"
+DISPLAY_TITLE_WORDS = 12
+
+
+def display_title(text: str, words: int = DISPLAY_TITLE_WORDS) -> str:
+    """First words of an untitled award's description, for lists and citations."""
+    w = text.split()
+    return " ".join(w[:words]) + (" ..." if len(w) > words else "")
 
 
 def corpus_awards(sources: Iterable[str] = ("nsf",), min_year: int = 2015) -> list[dict]:
@@ -171,7 +186,7 @@ def project_docs(
         meta: dict[str, Any] = {
             "award_id": ids[0],
             "award_ids": ",".join(ids),
-            "title": title,
+            "title": title or display_title(body),
             "start_year": start_year(rep) or 0,
             "source": rep.get("source") or "nsf",
             # One flag per member award, so any award ID can be looked up with a where filter.
@@ -180,6 +195,11 @@ def project_docs(
         if meta["source"] == "sbir":
             meta["agency"] = rep.get("agency") or ""
             meta["phase"] = rep.get("phase") or ""
+        elif meta["source"] == "usaspending":
+            meta["agency"] = rep.get("agency") or ""
+            meta["cfda"] = rep.get("cfdaNumber") or ""
+            if rep.get("generatedId"):
+                meta["url"] = USASPENDING_AWARD_URL.format(rep["generatedId"])
         if extractions is not None:
             # The project's extraction: first member with a successful one (same rule as the
             # gap analysis's collapse_to_projects).
@@ -190,7 +210,7 @@ def project_docs(
             docs.append(
                 Doc(
                     id=f"{ids[0]}#{n}",
-                    text=f"{title}. {chunk}".strip(),
+                    text=f"{title}. {chunk}".strip() if title else chunk,
                     metadata={**meta, "chunk": n, "n_chunks": len(chunks)},
                 )
             )
@@ -493,6 +513,10 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--rebuild", action="store_true", help="drop and rebuild the collection")
     ap.add_argument("--sbir", action="store_true", help="also index SBIR awards (collect.sbir)")
     ap.add_argument("--sbir-extractions", type=Path, help="SBIR extractions JSONL (with --sbir)")
+    ap.add_argument("--usaspending", action="store_true",
+                    help="also index NOAA/USGS grants (collect.usaspending)")  # fmt: skip
+    ap.add_argument("--usaspending-extractions", type=Path,
+                    help="NOAA/USGS extractions JSONL (with --usaspending)")  # fmt: skip
     ap.add_argument("--limit", type=int, help="index only the first N projects (smoke test)")
     ap.add_argument("--min-year", type=int, default=2015)
     ap.add_argument("--status", action="store_true")
@@ -508,16 +532,20 @@ def main(argv: list[str] | None = None) -> None:
     extractions, tag = (None, "none")
     if args.extractions:
         extractions, tag = load_extractions(args.extractions)
-    sources = ["nsf", "sbir"] if args.sbir else ["nsf"]
-    if args.sbir_extractions:
-        if not args.sbir or extractions is None:
-            ap.error("--sbir-extractions needs --sbir and --extractions")
-        sbir_ex, sbir_tag = load_extractions(args.sbir_extractions)
-        extractions.update(sbir_ex)
-        if sbir_tag != tag:
-            tag = f"{tag}; sbir: {sbir_tag}"
-    elif args.sbir and extractions is not None:
-        ap.error("--sbir with --extractions needs --sbir-extractions (else SBIR has no metadata)")
+    sources = ["nsf"]
+    for src in ("sbir", "usaspending"):
+        on, ex_path = getattr(args, src), getattr(args, f"{src}_extractions")
+        if on:
+            sources.append(src)
+        if ex_path:
+            if not on or extractions is None:
+                ap.error(f"--{src}-extractions needs --{src} and --extractions")
+            src_ex, src_tag = load_extractions(ex_path)
+            extractions.update(src_ex)
+            if src_tag != tag.split(";")[0]:
+                tag = f"{tag}; {src}: {src_tag}"
+        elif on and extractions is not None:
+            ap.error(f"--{src} with --extractions needs --{src}-extractions (else no metadata)")
     docs = project_docs(corpus_awards(sources, min_year=args.min_year), extractions)
     if args.limit:
         keep = sorted({d.metadata["award_id"] for d in docs})[: args.limit]
