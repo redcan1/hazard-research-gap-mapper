@@ -63,6 +63,34 @@ class Artifacts:
                 if not p.exists()]  # fmt: skip
 
 
+# Runs the explorer can show, in menu order: tag -> (label, one-line description).
+RUNS: dict[str, tuple[str, str]] = {
+    "qwen2.5_7b_v4": (
+        "Main result",
+        "States as the first-pass extraction (prompt v4) read them from each abstract.",
+    ),
+    "qwen2.5_7b_v4a1": (
+        "Location agent",
+        (
+            "States re-derived by a tool-using agent (geocoder, region table, related-abstract "
+            "search) whose answers are kept only with evidence in the text or a tool result. A "
+            "robustness check on the main result, not a replacement."
+        ),
+    ),
+}
+
+
+def available_runs(processed: Path = PROCESSED, results: Path = RESULTS,
+                   awards: Path = AWARDS_PATH) -> list[str]:  # fmt: skip
+    """Tags in ``RUNS`` whose outputs all exist, in menu order."""
+    return [t for t in RUNS if not Artifacts(t, processed, results, awards).missing()]
+
+
+def flagged_states(table: pd.DataFrame, hazard: str = "all") -> list[str]:
+    sub = table[(table["hazard"] == hazard) & table["flag_gap"].astype(bool)]
+    return sorted(sub["code"])
+
+
 def award_url(award_id: str) -> str | None:
     """Public NSF award page; None for SBIR awards (SBIR.gov has no stable per-award URL)."""
     aid = str(award_id)

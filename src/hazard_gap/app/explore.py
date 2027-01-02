@@ -32,30 +32,50 @@ def hazard_label(h: str) -> str:
 
 
 # --- data (cached) --------------------------------------------------------------------------
-ART = D.Artifacts()
+RUN_TAGS = D.available_runs() or [D.DEFAULT_TAG]
+_q = st.query_params.get("run")
+RUN = _q if _q in RUN_TAGS else RUN_TAGS[0]
+if len(RUN_TAGS) > 1:
+    RUN = st.sidebar.radio(
+        "State assignments",
+        RUN_TAGS,
+        index=RUN_TAGS.index(RUN),
+        format_func=lambda t: D.RUNS[t][0],
+        help="Which reading of each abstract's location the map and lists use.",
+    )
+    st.sidebar.caption(D.RUNS[RUN][1])
+    st.query_params["run"] = RUN
+ART = D.Artifacts(RUN)
 
 
 @st.cache_data(show_spinner=False)
-def gap_table() -> pd.DataFrame:
-    return D.load_gap_table(ART.gap_csv)
+def gap_table(tag: str = RUN) -> pd.DataFrame:
+    return D.load_gap_table(D.Artifacts(tag).gap_csv)
 
 
 @st.cache_data(show_spinner=False)
-def moran() -> dict:
-    return D.moran_by_hazard(ART.report.read_text(encoding="utf-8")) if ART.report.exists() else {}
+def moran(tag: str = RUN) -> dict:
+    rep = D.Artifacts(tag).report
+    return D.moran_by_hazard(rep.read_text(encoding="utf-8")) if rep.exists() else {}
 
 
-@st.cache_resource(show_spinner="Loading awards and extractions ...")
-def corpus() -> tuple[dict, dict, dict]:
-    ids = json.loads(ART.award_ids.read_text(encoding="utf-8"))
-    return ids, D.load_extractions(ART.extractions), D.load_award_index(ART.awards)
+@st.cache_resource(show_spinner="Loading awards ...")
+def award_index() -> dict:
+    return D.load_award_index(ART.awards)
+
+
+@st.cache_resource(show_spinner="Loading extractions ...")
+def corpus(tag: str = RUN) -> tuple[dict, dict, dict]:
+    art = D.Artifacts(tag)
+    ids = json.loads(art.award_ids.read_text(encoding="utf-8"))
+    return ids, D.load_extractions(art.extractions), award_index()
 
 
 @st.cache_data(show_spinner=False)
-def geojson(hazard: str) -> dict:
+def geojson(hazard: str, tag: str = RUN) -> dict:
     from hazard_gap.analysis.run import load_states_gdf
 
-    return D.states_geojson(load_states_gdf(), gap_table(), hazard)
+    return D.states_geojson(load_states_gdf(), gap_table(tag), hazard)
 
 
 @st.cache_resource(show_spinner="Loading the search index (first question only) ...")
@@ -158,15 +178,26 @@ tab_map, tab_ask, tab_about = st.tabs(["Map", "Ask the awards", "About and cavea
 
 # --- Map tab --------------------------------------------------------------------------------
 with tab_map:
-    table = gap_table()
+    table = gap_table(RUN)
     hazards = D.hazards_in(table)
+    if len(RUN_TAGS) > 1:
+        others = [t for t in RUN_TAGS if t != RUN]
+        st.caption(
+            f"Showing **{D.RUNS[RUN][0].lower()}** state assignments. Flagged for all "
+            f"hazards: {', '.join(D.flagged_states(table)) or 'none'}"
+            + "".join(
+                f" ({D.RUNS[t][0].lower()}: {', '.join(D.flagged_states(gap_table(t))) or 'none'})"
+                for t in others
+            )
+            + ". Switch in the sidebar."
+        )
     c1, c2 = st.columns([1, 1])
     hazard = c1.selectbox("Hazard", hazards, format_func=hazard_label)
     color_by = c2.radio("Color by", ["Gap score", "Spatial cluster (LISA)"], horizontal=True)
     sub = table[table["hazard"] == hazard].copy()
-    mi = moran().get(hazard)
+    mi = moran(RUN).get(hazard)
 
-    gj = geojson(hazard)
+    gj = geojson(hazard, RUN)
     data = alt.InlineData(values=gj, format=alt.DataFormat(property="features", type="json"))
     pick = alt.selection_point(name="state", fields=["properties.code"], on="click")
     if color_by == "Gap score":
@@ -272,7 +303,7 @@ with tab_map:
     if row["lisa_cluster"]:
         st.caption(f"LISA: {D.LISA_LABELS.get(row['lisa_cluster'], row['lisa_cluster'])}.")
 
-    ids, extractions, awards = corpus()
+    ids, extractions, awards = corpus(RUN)
     projects = D.state_projects(state, hazard, ids, extractions, awards)
     if projects.empty:
         st.info("No located projects for this state and hazard.")
@@ -328,9 +359,9 @@ with tab_ask:
         placeholder="What research covers wildfire threats to the power grid in the Southwest?",
     )
     f1, f2, f3, f4 = st.columns(4)
-    hz = f1.selectbox("Hazard filter", ["(none)", *D.hazards_in(gap_table())[1:]],
+    hz = f1.selectbox("Hazard filter", ["(none)", *D.hazards_in(gap_table(RUN))[1:]],
                       format_func=lambda h: h if h == "(none)" else hazard_label(h))  # fmt: skip
-    st_codes = f2.multiselect("State filter", sorted(gap_table()["code"].unique()))
+    st_codes = f2.multiselect("State filter", sorted(gap_table(RUN)["code"].unique()))
     src = f3.selectbox("Source", ["(both)", "nsf", "sbir"])
     k = f4.slider("Sources", 3, 10, 6)
     hz_only = st.checkbox("Only projects the model flagged as hazard research")
@@ -371,7 +402,8 @@ over-researched states sit next to each other (contiguous 48 + DC; 999 permutati
 - Location is where the abstract says the work is aimed, as read by the model, not the
   PI's institution.
 - The flagged states (IL, MO, NJ, OH, PA, TN for all hazards) hold under every robustness
-  check that was run; see the write-up.
+  check that was run; see the write-up. The location-agent view (sidebar) is one of those
+  checks: it re-derives each project's states with tools and evidence checks, and adds MI.
 
 **Read more** (in the repository): `docs/RESULTS.md` for findings and robustness,
 `docs/METHODS.md` for the method, `docs/results/` for the generated reports, and

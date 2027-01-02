@@ -497,8 +497,9 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
                 + (
                     "NSF dollars (`estimatedTotalAmt`, the planned total, "
                     if only_nsf
-                    else "dollars (NSF `estimatedTotalAmt`, the planned total; USAspending "
-                    "and SBIR `awardAmount`, obligated so far, so not the same measure; "
+                    else "dollars (NSF `estimatedTotalAmt`, the planned total; `awardAmount` "
+                    "for the other sources, which for USAspending is the amount obligated so "
+                    "far, so not the same measure; "
                 )
                 + f"summed over its awards; not inflation-adjusted) are split evenly across its states. "
                 f"{dl['n']:,} {U}s, {_money(dl['total'])} in total; median {U} "
@@ -623,8 +624,19 @@ def format_report(out: dict, nri: pd.DataFrame, model: str, pv: str) -> str:
             if only_nsf
             else f"- {U.capitalize()} counts are not funding or effort, and these sources are not all "
             "hazard research (no FEMA, DOE, DoD research offices, states, or private work). "
-            "NOAA/USGS grants include non-research work (e.g. habitat restoration, land "
-            "protection); the extraction decides what counts, unvalidated for these sources."
+            + (
+                "NOAA/USGS grants include non-research work (e.g. habitat restoration, land "
+                "protection). "
+                if {"noaa", "usgs"} & set(srcs)
+                else ""
+            )
+            + (
+                "SBIR awards are small-business product development and rarely state a location. "
+                if "sbir" in srcs
+                else ""
+            )
+            + "The extraction decides what counts as hazard research; it is unvalidated for "
+            "sources other than NSF."
         ),
         (
             f"- Most hazard-research {U}s name no place, so they are not counted anywhere. A state "

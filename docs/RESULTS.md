@@ -158,6 +158,7 @@ On the full corpus the agent changes the states of 264 projects and locates 948 
 - **SBIR.** 400 small-business awards from 2015–2023 were added from SBIR.gov's bulk file. The API returns HTTP 403.
   - The model flags 134 as hazard research, mostly wildfire (69) and flood (23).
   - Only 13 name a U.S. state, so they are left out of the map.
+  - Adding them does not change the gap result. NSF alone vs NSF + SBIR, both over awards starting 2015–2023: SBIR adds 15 of 1,010 state attributions (12 more counted projects, 692 vs 680), the same 6 states are flagged (IL, MO, NJ, OH, PA, TN), the state gap scores rank-correlate at 0.999, and Moran's I is 0.473 vs 0.488 (both p = 0.001). Report: [gap_state_qwen2.5_7b_v4_2015-2023_nsf+sbir.md](results/gap_state_qwen2.5_7b_v4_2015-2023_nsf+sbir.md).
   - The SBIR labels are less reliable than NSF's. At least 5 of the 14 DoD awards flagged as hazard research are wrong, for example hypersonic-vehicle heating tagged as extreme heat.
 - **Question answering.** A search index over all 5,018 NSF and SBIR projects answers questions with bracketed award IDs. Every cited ID is checked against what was retrieved. A separate check flags any answer that attributes a place from the question to a source that never names it, which the 7B model does. Retrieval quality is **unmeasured** (there is no labeled question set). In spot checks the model sometimes declines to use a relevant source it was given. See [METHODS.md §6](METHODS.md).
 

@@ -73,3 +73,24 @@ def test_artifacts_report_missing_files(tmp_path):
     assert {p.name for p in art.missing()} == {
         "gap_state_m_v9.csv", "gap_state_award_ids_m_v9.json", "extractions_m_v9.jsonl", "a.jsonl",
     }  # fmt: skip
+
+
+def test_available_runs_and_flagged_states(tmp_path):
+    import pandas as pd
+
+    from hazard_gap.app import data as D
+
+    proc, res = tmp_path / "processed", tmp_path / "results"
+    proc.mkdir()
+    res.mkdir()
+    awards = tmp_path / "awards.jsonl"
+    awards.write_text("", encoding="utf-8")
+    for tag in ("qwen2.5_7b_v4a1",):  # only the agent run is complete
+        for p in D.Artifacts(tag, proc, res, awards).missing():
+            p.write_text("", encoding="utf-8")
+    (proc / "gap_state_qwen2.5_7b_v4.csv").write_text("", encoding="utf-8")
+    assert D.available_runs(proc, res, awards) == ["qwen2.5_7b_v4a1"]
+    t = pd.DataFrame({"code": ["IL", "MO", "CA", "IL"], "hazard": ["all", "all", "all", "flood"],
+                      "flag_gap": [True, True, False, False]})  # fmt: skip
+    assert D.flagged_states(t) == ["IL", "MO"]
+    assert D.flagged_states(t, "flood") == []
