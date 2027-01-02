@@ -27,6 +27,12 @@ CLI:
       --items data/gold/gold_items.jsonl          # gold set (one award per item)
   python -m hazard_gap.agent.locate --preds data/processed/extractions_qwen2.5_7b_v4.jsonl
                                                   # full corpus, once per project
+  python -m hazard_gap.agent.locate \
+      --preds data/processed/extractions_usaspending_qwen2.5_7b_v4.jsonl \
+      --awards data/processed/usaspending_awards.jsonl   # another source (NOAA/USGS, SBIR)
+
+With ``--awards``, targets, project grouping and awardee names come from that file, and the
+related-abstract search covers the NSF corpus plus that file's awards.
 
 Writes ``<preds stem><AGENT_VERSION>.jsonl`` (the first-pass rows with geographic_focus replaced
 for agent-processed awards; scoreable with ``validation.score`` and usable by ``analysis.run``)
@@ -558,6 +564,8 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--preds", type=Path, required=True, help="first-pass extraction JSONL")
     ap.add_argument("--items", type=Path, help="gold/dev items JSONL (default: NSF awards)")
+    ap.add_argument("--awards", type=Path,
+                    help="award records of another source, e.g. usaspending_awards.jsonl")  # fmt: skip
     ap.add_argument("--ids", nargs="*", help="only these award IDs")
     ap.add_argument("--limit", type=int, help="only the first N targets (for a trial)")
     ap.add_argument("--model", default="qwen2.5:7b")
@@ -566,14 +574,20 @@ def main(argv: list[str] | None = None) -> None:
                     "with --items, rows are limited to those items")  # fmt: skip
     args = ap.parse_args(argv)
 
+    if args.items and args.awards:
+        raise SystemExit("use --items or --awards, not both")
     rows = read_jsonl(args.preds)
     corpus = load_awards(AWARDS_PATH)
+    source = load_awards(args.awards, min_year=0) if args.awards else corpus
+    if args.awards:
+        nsf_ids = {str(a["id"]) for a in corpus}
+        corpus = corpus + [a for a in source if str(a["id"]) not in nsf_ids]
     if args.items:
         awards = {str(it["id"]): it for it in read_jsonl(args.items)}
         reps = None
         rows = [r for r in rows if str(r["id"]) in awards]
     else:
-        awards = {str(a["id"]): a for a in corpus}
+        awards = {str(a["id"]): a for a in source}
         key_of = project_groups(awards.values())
         reps = {}  # project key -> lowest award ID with a hazard-research extraction
         for r in sorted(rows, key=lambda r: str(r["id"])):

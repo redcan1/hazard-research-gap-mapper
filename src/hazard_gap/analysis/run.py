@@ -36,7 +36,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..corpus import project_groups
+from ..corpus import project_groups, source_of
 from ..extract.run import AWARDS_PATH, load_awards, start_year
 from ..validation.sets import read_jsonl
 from .coverage import award_states, collapse_to_projects, project_dollars, state_coverage
@@ -66,14 +66,6 @@ def load_states_gdf(path: Path = STATES_SHP):
 
 
 SOURCE_LABELS = {"nsf": "NSF", "sbir": "SBIR", "noaa": "NOAA", "usgs": "USGS"}
-
-
-def source_of(award: dict | None) -> str:
-    """nsf, sbir, or the USAspending agency (noaa, usgs)."""
-    if not award:
-        return "unknown"
-    src = (award.get("source") or "nsf").lower()
-    return (award.get("agency") or src).lower() if src == "usaspending" else src
 
 
 def award_amount(award: dict) -> float | None:

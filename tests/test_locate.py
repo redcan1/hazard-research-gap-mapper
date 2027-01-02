@@ -248,3 +248,43 @@ def test_postfilter_f4_all_caps_text():
     # Illinois is named (as a river), so it is kept as a place; only dropped places use f3
     assert out["states"] == ["CO", "IL"]
     assert lc.postfilter(out, text, None) == out
+
+
+def test_main_other_source_picks_targets_from_awards_file(tmp_path, monkeypatch, capsys):
+    import hazard_gap.extract.run as er
+
+    def write(path, recs):
+        path.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+
+    nsf = tmp_path / "nsf.jsonl"
+    write(nsf, [{"id": "2200001", "title": "T", "abstractText": "Flood study.",
+                 "startDate": "01/01/2022"}])  # fmt: skip
+    src = tmp_path / "usaspending_awards.jsonl"
+    same = "FLOOD FORECASTING IN IOWA."
+    write(src, [
+        {"id": "noaa-A1", "title": "", "abstractText": same, "startDate": "01/01/2023"},
+        {"id": "noaa-A2", "title": "", "abstractText": same, "startDate": "01/01/2023"},
+        {"id": "usgs-B1", "title": "", "abstractText": "LAND PURCHASE.", "startDate": "01/01/2023"},
+    ])  # fmt: skip
+    preds = tmp_path / "extractions_usaspending_qwen2.5_7b_v4.jsonl"
+    ex = {"is_hazard_research": True, "geographic_focus": []}
+    write(preds, [
+        {"id": "noaa-A1", "model": "qwen2.5:7b", "prompt_version": "v4", "extraction": ex},
+        {"id": "noaa-A2", "model": "qwen2.5:7b", "prompt_version": "v4", "extraction": ex},
+        {"id": "usgs-B1", "model": "qwen2.5:7b", "prompt_version": "v4",
+         "extraction": {"is_hazard_research": False, "geographic_focus": []}},
+    ])  # fmt: skip
+    monkeypatch.setattr(er, "AWARDS_PATH", nsf)
+    seen = {}
+
+    def fake_run(rows, awards, chat, tools, targets, **kw):
+        seen["targets"], seen["ids"] = targets, tools.search.searcher.ids
+        return {t: {"id": t, "ok": False} for t in targets}
+
+    monkeypatch.setattr(lc, "run", fake_run)
+    lc.main(["--preds", str(preds), "--awards", str(src)])
+    assert seen["targets"] == ["noaa-A1"]  # one per project, hazard research only
+    assert seen["ids"] == ["2200001", "noaa-A1", "noaa-A2", "usgs-B1"]  # NSF + source
+    merged = [json.loads(x) for x in (tmp_path / "extractions_usaspending_qwen2.5_7b_v4a1.jsonl")
+              .read_text(encoding="utf-8").splitlines()]  # fmt: skip
+    assert [r["prompt_version"] for r in merged] == ["v4a1"] * 3

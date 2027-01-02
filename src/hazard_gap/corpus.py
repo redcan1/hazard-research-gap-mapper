@@ -39,3 +39,11 @@ def project_members(key_of: dict[str, str]) -> dict[str, list[str]]:
     for aid, key in key_of.items():
         out[key].append(aid)
     return {k: sorted(v) for k, v in out.items()}
+
+
+def source_of(award: dict | None) -> str:
+    """nsf, sbir, or the USAspending agency (noaa, usgs); "unknown" without a record."""
+    if not award:
+        return "unknown"
+    src = (award.get("source") or "nsf").lower()
+    return (award.get("agency") or src).lower() if src == "usaspending" else src
