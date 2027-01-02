@@ -71,3 +71,8 @@ def test_build_dedupes_filters_and_maps_fields():
     assert g["startDate"] == "03/01/2023" and g["popStateCode"] == "CA"
     assert g["keywords"] == ["earthquake"] and recs[0]["title"] == ""
     assert recs[0]["keywords"] == ["flood", "flooding"]  # word-start match, as for SBIR
+
+
+def test_description_decodes_html_entities():
+    row = {"Description": "  ML BASED &QUOT;NOWCASTS&QUOT; OF FIRE; KA&#699;U; A &GT; B; &BOGUS; "}
+    assert us.description(row) == 'ML BASED "NOWCASTS" OF FIRE; KAʻU; A > B; &BOGUS;'

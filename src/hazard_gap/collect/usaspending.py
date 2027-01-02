@@ -26,7 +26,8 @@ Design:
     which is used, otherwise the title is empty. The place-of-performance state is kept as
     ``popStateCode``: like the awardee's state, it is where work is done, not where the research
     is aimed, and extraction never sees it.
-  * Descriptions are usually ALL CAPS as reported by the agencies; they are kept as published.
+  * Descriptions are usually ALL CAPS as reported by the agencies; they are kept as published,
+    except that HTML entities (``&QUOT;``, ``&#699;``) are decoded.
   * No personal data: only award-level fields are requested (no officer compensation, which is
     on the award detail endpoint and never fetched).
 
@@ -38,6 +39,7 @@ CLI:  python -m hazard_gap.collect.usaspending            # download what's miss
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import logging
 import re
@@ -151,8 +153,24 @@ def mmddyyyy(iso: str | None) -> str:
     return f"{m.group(2)}/{m.group(3)}/{m.group(1)}" if m else ""
 
 
+_ENTITY = re.compile(r"&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z]+);")
+
+
+def description(row: dict) -> str:
+    """The award description with HTML entities decoded. Named entities are matched in lower
+    case, because ALL CAPS descriptions upper-case them too ("&QUOT;"); unknown ones are kept."""
+
+    def dec(m: re.Match) -> str:
+        e = m.group(1)
+        ent = f"&{e if e.startswith('#') else e.lower()};"
+        out = html.unescape(ent)
+        return m.group(0) if out == ent else out
+
+    return _ENTITY.sub(dec, row.get("Description") or "").strip()
+
+
 def to_record(agency: str, row: dict, matched: list[str]) -> dict:
-    desc = (row.get("Description") or "").strip()
+    desc = description(row)
     return {
         "id": f"{agency}-{(row.get('Award ID') or '').strip()}",
         "source": "usaspending",
@@ -195,7 +213,7 @@ def build_records(rows, keywords=DEFAULT_KEYWORDS, min_chars: int = MIN_CHARS):
     out = []
     for agency, row in seen.values():
         stats[f"awards:{agency}"] += 1
-        desc = (row.get("Description") or "").strip()
+        desc = description(row)
         if len(desc) < min_chars:
             stats[f"too_short:{agency}"] += 1
             continue
